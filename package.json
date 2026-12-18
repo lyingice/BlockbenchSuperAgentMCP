@@ -1,0 +1,15 @@
+{
+  "name": "ysm-modeling",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/plugin.js --bundle --format=iife --platform=browser --target=chrome120 --legal-comments=inline --outfile=dist/ysm_modeling.js",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "three": "0.180.0",
+    "zod": "3.25.76"
+  }
+}

@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import * as THREE from 'three';
+import {z} from 'zod';
+import {gapTools, prepareGapCandidate, resetGapCandidates} from '../src/gap.js';
+
+class Cube {
+    static all = [];
+}
+
+class Group {
+    static all = [];
+}
+
+const asset = new URL('../examples/tideglass-skirt.bbmodel', import.meta.url);
+
+function loadProject(model) {
+    const byId = new Map(model.elements.map(element => [element.uuid, element]));
+    function loadNodes(refs, parent) {
+        return refs.map(ref => {
+            if (typeof ref === 'string') {
+                const element = byId.get(ref);
+                assert.equal(element?.type, 'cube', `Invalid cube reference ${ref}`);
+                byId.delete(ref);
+                const faces = Object.fromEntries(Object.entries(element.faces).map(([side, face]) => {
+                    const texture = model.textures[face.texture];
+                    assert.ok(texture, `Missing texture for ${element.name}/${side}`);
+                    return [side, {...face, texture: texture.uuid}];
+                }));
+                const cube = Object.assign(new Cube(), {...element, faces, parent});
+                Cube.all.push(cube);
+                return cube;
+            }
+            const group = Object.assign(new Group(), {...ref, parent});
+            Group.all.push(group);
+            group.children = loadNodes(ref.children, group);
+            return group;
+        });
+    }
+    loadNodes(model.outliner, 'root');
+    assert.equal(byId.size, 0);
+}
+
+const geometrySnapshot = () => Cube.all.map(({uuid, from, to, origin, rotation, faces}) =>
+    structuredClone({uuid, from, to, origin, rotation, faces}));
+
+test('公开裙摆样件以默认 0.02 上限拟合并应用补块', context => {
+    const bytes = readFileSync(asset);
+    const model = JSON.parse(bytes);
+    Object.assign(globalThis, {
+        THREE, Cube, Group, Texture: {all: model.textures},
+        Format: {id: 'free', centered_grid: true, bone_rig: true, rotate_cubes: true, euler_order: 'ZYX'},
+        Modes: {selected: {id: 'edit'}},
+        Project: {uuid: 'public-tideglass-skirt', texture_width: model.resolution.width, texture_height: model.resolution.height},
+    });
+    context.after(resetGapCandidates);
+    loadProject(model);
+    const before = geometrySnapshot();
+    const tool = gapTools(z).find(item => item.name === 'fit_gap_cube');
+    const result = tool.execute(tool.parameters.parse({
+        sources: ['FrontPleat', 'CornerPleat'],
+        mode: 'single', uvMode: 'share', previewOnly: true, visualize: false,
+        candidateCount: 1, views: ['front', 'iso_front_right', 'custom'], name: 'Seam Inlay',
+    }));
+
+    assert.equal(result.status, 'candidates_ready', JSON.stringify(result.closestCandidate?.blockers));
+    assert.equal(result.constraints.maxExternalProtrusion, 0.02);
+    assert.equal(result.applied, false);
+    assert.deepEqual(geometrySnapshot(), before);
+    const [candidate] = result.candidates;
+    assert.ok(candidate.candidateId && candidate.hardConstraintsSatisfied);
+    assert.ok(candidate.maxExternalProtrusion <= 0.02);
+    assert.ok(candidate.gapCoverage >= result.constraints.minGapCoverage);
+    assert.equal(candidate.visibleGapArea, 0);
+    assert.equal(candidate.visibleOverlapArea, 0);
+
+    const plan = prepareGapCandidate({candidateId: candidate.candidateId, projectId: result.projectId, expectedRevision: result.revision});
+    const applied = plan.apply({
+        createCube(spec, parent) {
+            const cube = Object.assign(new Cube(), {...spec, parent, uuid: 'test-seam-inlay'});
+            Cube.all.push(cube);
+            parent.children.push(cube);
+            return cube;
+        },
+        afterCommit: callback => callback(),
+    });
+    const added = Cube.all.at(-1);
+    assert.equal(applied.applied, true);
+    assert.equal(applied.added.length, 1);
+    assert.equal(applied.uvMode, 'share');
+    assert.deepEqual(applied.resized, []);
+    assert.equal(added.parent.name, 'Front Pleats');
+    assert.equal(added.faces.north.texture, model.textures[0].uuid);
+    assert.deepEqual(geometrySnapshot().slice(0, -1), before);
+    assert.deepEqual(readFileSync(asset), bytes);
+    context.diagnostic(JSON.stringify({
+        status: result.status, examinedCount: result.examinedCount, strategy: candidate.strategy,
+        maxExternalProtrusion: candidate.maxExternalProtrusion, gapCoverage: candidate.gapCoverage,
+        volumetricGapCoverage: candidate.evidence.volumetricGapCoverage, visibleGapArea: candidate.visibleGapArea,
+        visibleOverlapArea: candidate.visibleOverlapArea, maxNeighborPenetration: candidate.evidence.maxNeighborPenetration,
+    }));
+});
