@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">BlockbenchSuperAgentMCP</title>
+  <desc id="desc">深色圆角方块内，一枚由紫色与绿色两面组成的等距方块，接缝处镶着一枚青白色独立补块，周围有轨道与星光。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#11182d"/>
+      <stop offset=".52" stop-color="#0b1222"/>
+      <stop offset="1" stop-color="#07101b"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx=".24" cy=".2" r=".64">
+      <stop offset="0" stop-color="#8b5cf6" stop-opacity=".46"/>
+      <stop offset=".55" stop-color="#8b5cf6" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx=".82" cy=".82" r=".58">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="topLeft" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f5f3ff"/>
+      <stop offset="1" stop-color="#c4b5fd"/>
+    </linearGradient>
+    <linearGradient id="topRight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ecfdf5"/>
+      <stop offset="1" stop-color="#6ee7b7"/>
+    </linearGradient>
+    <linearGradient id="left" x1=".1" y1="0" x2=".9" y2="1">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset=".55" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#5b21b6"/>
+    </linearGradient>
+    <linearGradient id="right" x1=".05" y1="0" x2=".95" y2="1">
+      <stop offset="0" stop-color="#6ee7b7"/>
+      <stop offset=".55" stop-color="#10b981"/>
+      <stop offset="1" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="patchLeft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bdf4ff"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="patchRight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#5eead4"/>
+    </linearGradient>
+    <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#67e8f9"/>
+      <stop offset=".5" stop-color="#818cf8"/>
+      <stop offset="1" stop-color="#f0abfc"/>
+    </linearGradient>
+    <linearGradient id="border" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset=".5" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#34d399"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <rect width="512" height="512" rx="112"/>
+    </clipPath>
+    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="spark" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <rect width="512" height="512" fill="url(#glowA)"/>
+    <rect width="512" height="512" fill="url(#glowB)"/>
+    <g stroke="#cbd5e1" stroke-opacity=".065" stroke-width="1"><path d="M32 0V512M0 32H512"/><path d="M96 0V512M0 96H512"/><path d="M160 0V512M0 160H512"/><path d="M224 0V512M0 224H512"/><path d="M288 0V512M0 288H512"/><path d="M352 0V512M0 352H512"/><path d="M416 0V512M0 416H512"/><path d="M480 0V512M0 480H512"/></g>
+    <circle cx="256" cy="264" r="198" fill="#0f172a" stroke="#cbd5e1" stroke-opacity=".1" stroke-width="2"/>
+
+    <ellipse cx="256" cy="264" rx="212" ry="84" transform="rotate(-18 256 264)" fill="none"
+      stroke="url(#orbit)" stroke-width="4" stroke-linecap="round" stroke-dasharray="3 17" opacity=".62"/>
+    <circle cx="67.1" cy="282.6" r="11" fill="#c4b5fd" filter="url(#spark)"/>
+    <circle cx="67.1" cy="282.6" r="5" fill="#f5f3ff"/>
+    <circle cx="446.2" cy="243.7" r="12" fill="#5eead4" filter="url(#spark)"/>
+    <circle cx="446.2" cy="243.7" r="5.5" fill="#ecfeff"/>
+
+    <ellipse cx="256" cy="440" rx="142" ry="24" fill="#020617" opacity=".7" filter="url(#soft)"/>
+
+    <!-- 等距方块：左紫右绿，对应两块需要接合的原生几何 -->
+    <polygon points="256,82 104,168 256,254" fill="url(#topLeft)"/>
+    <polygon points="256,82 408,168 256,254" fill="url(#topRight)"/>
+    <polygon points="104,168 256,254 256,434 104,348" fill="url(#left)"/>
+    <polygon points="408,168 256,254 256,434 408,348" fill="url(#right)"/>
+    <g fill="none" stroke="#ffffff" stroke-linejoin="round">
+      <polygon points="256,82 408,168 256,254 104,168" stroke-opacity=".34" stroke-width="2.4"/>
+      <path d="M256 254V434" stroke="#0f172a" stroke-opacity=".35" stroke-width="3"/>
+      <path d="M104 168 256 254 408 168" stroke-opacity=".28" stroke-width="2.2"/>
+    </g>
+    <path d="M256 82 104 168V184L256 98Z" fill="#ffffff" opacity=".13"/>
+
+    <!-- 跨缝的独立补块：签名的镶嵌建模能力 -->
+    <g filter="url(#glow)" opacity=".88">
+      <polygon points="256,294 216,271.4 216,375.4 256,398" fill="#22d3ee"/>
+      <polygon points="256,294 296,271.4 296,375.4 256,398" fill="#99f6e4"/>
+    </g>
+    <polygon points="256,294 216,271.4 216,375.4 256,398" fill="url(#patchLeft)"/>
+    <polygon points="256,294 296,271.4 296,375.4 256,398" fill="url(#patchRight)"/>
+    <path d="M256 294V398" stroke="#0f172a" stroke-opacity=".28" stroke-width="2.4"/>
+    <path d="M256 294 216 271.4M256 294 296 271.4" stroke="#ffffff" stroke-opacity=".8" stroke-width="2"
+      fill="none" stroke-linecap="round"/>
+
+    <!-- 超能 Agent 星芒 -->
+    <polygon points="410.0,74.0 415.8,102.2 444.0,108.0 415.8,113.8 410.0,142.0 404.2,113.8 376.0,108.0 404.2,102.2" fill="#e0f2fe" filter="url(#spark)"/>
+    <polygon points="410.0,91.0 412.9,105.1 427.0,108.0 412.9,110.9 410.0,125.0 407.1,110.9 393.0,108.0 407.1,105.1" fill="#ffffff"/>
+    <polygon points="104.0,412.0 107.1,426.9 122.0,430.0 107.1,433.1 104.0,448.0 100.9,433.1 86.0,430.0 100.9,426.9" fill="#c4b5fd" opacity=".95"/>
+  </g>
+  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="url(#border)" stroke-width="4" opacity=".72"/>
+</svg>
