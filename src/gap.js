@@ -309,7 +309,7 @@ function surfaceProfile(seam, scene, args, gridSize = 5) {
             targets.push({point, normal, area, depth: Math.abs(into.dot(normal))});
         }
     }
-    return {thickness, signedProtrusion, blocked, affected, targets, views, visibilityDirections, context, opacity};
+    return {thickness, outward, signedProtrusion, blocked, affected, targets, views, visibilityDirections, context, opacity};
 }
 
 function workParent(cubes, args) {
@@ -447,7 +447,20 @@ function pieceFor(seam, range, frame, option, parent, args) {
     if (spec.from.some((value, axis) => value >= spec.to[axis]) ||
         ![...origin, ...spec.from, ...spec.to, ...spec.rotation].every(Number.isFinite)) return null;
     const thicknessAxis = frame.permute ? z.toArray().findIndex(value => Math.abs(value) > 0.5) : 2;
-    return {spec, geometry: specGeometry(spec, parent), desired, frame: frame.label, thicknessAxis};
+    const piece = {spec, geometry: specGeometry(spec, parent), desired, frame: frame.label, thicknessAxis};
+    if (option.offset !== undefined) {
+        const normal = option.normal;
+        const center = seamPoint(seam.panels, (range.width[0] + range.width[1]) / 2, (range.height[0] + range.height[1]) / 2, 0);
+        const faceOffset = box => box.center.clone().sub(center).dot(normal) +
+            Math.abs(box.axes[thicknessAxis].dot(normal)) * box.dimensions.getComponent(thicknessAxis) / 2;
+        const delta = normal.clone().multiplyScalar(option.offset - faceOffset(piece.geometry))
+            .applyMatrix3(new THREE.Matrix3().setFromMatrix4(worldToParent));
+        for (const key of ['origin', 'from', 'to']) spec[key] = spec[key].map((value, i) => value + delta.getComponent(i));
+        piece.geometry = specGeometry(spec, parent);
+        piece.actualOffset = faceOffset(piece.geometry);
+        piece.requestedOffset = option.offset;
+    }
+    return piece;
 }
 
 function sampledPoints(box) {
@@ -595,10 +608,15 @@ function measurePiece(piece, seam, envelope, profile, args) {
 }
 
 function fittingLimits(args) {
+    const {intent} = args;
+    if (args.offsetRange && (!intent || args.offsetRange[0] > args.offsetRange[1])) {
+        throw modelError('INCOMPATIBLE_CONSTRAINTS', 'offsetRange 需配合 intent，并按最小、最大幅度排列。');
+    }
+    const offsetRange = args.offsetRange ?? (intent === 'raised_pleat' ? [0.005, 0.015] : [0.01, 0.05]);
     const preserveOuterContour = args.preserveOuterContour ?? args.preserveOuterSurface !== false;
     const explicitMaximums = [args.maxProtrusion, args.maxExternalProtrusion].filter(value => value !== undefined);
     const maxExternalProtrusion = explicitMaximums.length ? Math.min(...explicitMaximums) : preserveOuterContour ? 0.02 : 0.25;
-    return {maxGap: args.maxGap ?? 8, surfaceMode: args.surfaceMode ?? 'visible_envelope',
+    return {...(intent && {intent, offsetRange}), maxGap: args.maxGap ?? 8, surfaceMode: args.surfaceMode ?? 'visible_envelope',
         scoringMode: args.scoringMode ?? 'ysm_artistic', preserveOuterContour, preferInset: args.preferInset !== false,
         targetInset: args.targetInset ?? 0.005, maxExternalProtrusion, maxProtrusion: maxExternalProtrusion,
         minGapCoverage: args.minGapCoverage ?? (args.mode === 'lining' ? 0.55 : 0.82),
@@ -667,6 +685,7 @@ function evaluateCombination(parts, seam, envelope, profile, anchors, trims, arg
     }
     if (gapCoverage + EPS < minGapCoverage) blocker.push(usesVisibleCoverage ? 'VISIBLE_GAP_LIMIT' : 'INSUFFICIENT_GAP_COVERAGE');
     if (extrema.maximum > maxProtrusion + CONTACT) blocker.push('PROTRUSION_LIMIT');
+    if (args.intent && parts.some(part => !(Math.abs(part.actualOffset - part.requestedOffset) <= EPS))) blocker.push('OFFSET_MISMATCH');
     if (!connected) blocker.push('NO_CONTINUOUS_CONTACT');
     if (anchorMisses.length) blocker.push('ANCHOR_NOT_COVERED');
     if (!limits.allowInternalOverlap && (parts.some(part => part.hasOverlap) || chain.some(sat => sat.hasVolume))) blocker.push('OVERLAP_NOT_ALLOWED');
@@ -910,6 +929,17 @@ function search(seam, anchorMap, pinned, parent, scene, args) {
         for (const scope of [0.3, 0.45, 0.68, 0.85]) if (preferInset && surfaceMode === 'visible_envelope' && !['lining', 'decorative'].includes(args.mode)) {
             options.push({padding: 0.035, clip: 0.065, thickness: scope, inset: 1, recess: -0.015, fitOuterHeight: true, preferInset});
         }
+        if (args.intent) {
+            const [min, max] = args.offsetRange;
+            const count = min === max ? 1 : Math.max(3, args.candidateCount ?? 3);
+            const sign = args.intent === 'raised_pleat' ? 1 : -1;
+            const bases = [options[0], {...options[0], thickness: 0.75, fitOuterHeight: true}, ...options.slice(1).filter(option => option.clip > 0)];
+            options.length = 0;
+            for (let i = 0; i < count; i++) {
+                const offset = sign * (count === 1 ? min : min + (max - min) * i / (count - 1));
+                for (const base of bases) options.push({...base, normal: profile.outward, offset});
+            }
+        }
         const cached = new Map();
         const evaluate = (strategy, placements, option) => {
             const parts = [];
@@ -944,7 +974,7 @@ function search(seam, anchorMap, pinned, parent, scene, args) {
         if (args.mode !== 'double') {
             for (const frame of frames) {
                 for (const [index, option] of options.entries()) {
-                    const strategy = index > 0 && surfaceMode === 'visible_envelope' && !args.candidateRotation ? 'inset' : frame.label;
+                    const strategy = !args.intent && index > 0 && surfaceMode === 'visible_envelope' && !args.candidateRotation ? 'inset' : frame.label;
                     evaluate(strategy, whole(frame), option);
                 }
             }
@@ -983,7 +1013,7 @@ function search(seam, anchorMap, pinned, parent, scene, args) {
         }
     }
     const openPatch = profile => profile.visibleGap.totalArea > CONTACT;
-    if (surfaceMode === 'visible_envelope' && allowInternalOverlap) {
+    if (!args.intent && surfaceMode === 'visible_envelope' && allowInternalOverlap) {
         const bestFit = measured.find(proposal => !proposal.blocker.length && proposal.gapCoverage >= 1 - EPS && openPatch(proposal));
         if (!bestFit) {
             const ranked = [...measured].sort((a, b) => constraintLoss(a, args.limits) - constraintLoss(b, args.limits));
@@ -1005,7 +1035,7 @@ function search(seam, anchorMap, pinned, parent, scene, args) {
         return evaluateCombination(proposal.parts, proposal.seam, proposal.envelope,
             denseProfiles.get(proposal.profile), anchorMap, proposal.trims, args, proposal.strategy);
     });
-    if (allowInternalOverlap && !finalists.some(proposal => !proposal.blocker.length && proposal.gapCoverage > 0.97)) {
+    if (!args.intent && allowInternalOverlap && !finalists.some(proposal => !proposal.blocker.length && proposal.gapCoverage > 0.97)) {
         const rankedFinalists = [...finalists].sort((a, b) => constraintLoss(a, args.limits) - constraintLoss(b, args.limits));
         for (const seed of distinctProposals(rankedFinalists, 4)) finalists.push(...refineProposal(seed, anchorMap, parent, args));
     }
@@ -1251,6 +1281,7 @@ function candidateReport(entry, blockers) {
     if (visibleGap.visibleGapArea > CONTACT) unresolvedIssues.push('REMAINING_VISIBLE_GAP');
     if (proposal.parts.some(part => part.zFighting > CONTACT)) unresolvedIssues.push('POTENTIAL_COPLANAR_FLICKER');
     return {id, candidateId: blockers.length ? null : id, eligible: !blockers.length, hardConstraintsSatisfied: !blockers.length,
+        ...(entry.intent && {intent: entry.intent, actualOffset: round(proposal.parts[0].actualOffset), offsetNormal: coords(profile.outward)}),
         strategy: proposal.strategy, frames: proposal.parts.map(piece => piece.frame), cubeCount: proposal.parts.length,
         gapCoverage: round(proposal.gapCoverage), maxProtrusion: round(proposal.maxProtrusion), maxExternalProtrusion: round(proposal.maxProtrusion),
         protrusionPosition: peak ? coords(peak) : null, internalOverlap: round(proposal.internalOverlap),
@@ -1336,8 +1367,9 @@ function distinctProposals(proposals, count, preferDifferentStrategies = false) 
             Math.round(value * 500)))), proposal.trims.map(trim => [trim.cube.uuid, Math.round(trim.amount * 500)])]);
         if (signatures.has(signature)) continue;
         signatures.add(signature);
-        if (preferDifferentStrategies && !strategies.has(proposal.strategy)) {
-            strategies.add(proposal.strategy);
+        const variant = proposal.parts[0].requestedOffset ?? proposal.strategy;
+        if (preferDifferentStrategies && !strategies.has(variant)) {
+            strategies.add(variant);
             firstByStrategy.push(proposal);
         } else {
             remaining.push(proposal);
@@ -1348,6 +1380,7 @@ function distinctProposals(proposals, count, preferDifferentStrategies = false) 
 }
 
 function similarPreview(a, b) {
+    if (a.parts[0].requestedOffset !== b.parts[0].requestedOffset) return false;
     const resolution = 0.03;
     return a.strategy === b.strategy && a.parts.length === b.parts.length && a.trims.length === b.trims.length &&
         Math.abs(a.gapCoverage - b.gapCoverage) <= 0.005 &&
@@ -1411,7 +1444,8 @@ function fitGap(request) {
     const pairIds = new Set(seam.boxes.map(box => box.id));
     const available = [...sources, ...projectBoxes].filter(box => !pairIds.has(box.id));
     const seamBounds = new THREE.Box3().setFromPoints(seam.panels.flatMap(panel => [...panel.outer, ...panel.inner]));
-    const scene = available.filter(box => boundsDistance(seamBounds, box.bounds) <= limits.maxGap);
+    const sceneRadius = limits.maxGap + (limits.offsetRange?.[1] ?? 0);
+    const scene = available.filter(box => boundsDistance(seamBounds, box.bounds) <= sceneRadius);
     const {proposals: measured, examinedCount, strategies, validatedCount} = search(seam, anchors, pinned, parent, scene, args);
     const limit = args.candidateCount ?? 3;
     const feasible = distinctProposals(measured.filter(proposal => !proposal.blocker.length), limit + 12, true);
@@ -1426,7 +1460,7 @@ function fitGap(request) {
         const blockers = [...proposal.blocker, ...(style.blocking ? [style.blocking] : [])];
         const uuid = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const entry = {id: `gap_${uuid}`, appearance: {descriptors: style.descriptors, mode: style.mode, uvOptions: style.uvOptions},
-            proposal, parent, groupSpec, state, project: globalThis.Project, surfaceMode: limits.surfaceMode,
+            proposal, parent, groupSpec, state, project: globalThis.Project, surfaceMode: limits.surfaceMode, intent: args.intent,
             authorTechnique: authorSeed && {id: authorSeed.id, revision: authorSeed.revision, category: authorSeed.category},
             bounds: captureBounds(proposal), sourceCubes: [...new Set([...sourceCubes, ...proposal.trims.map(trim => trim.cube)])]};
         const report = candidateReport({...entry, appearance: style}, blockers);
@@ -1492,6 +1526,8 @@ export function gapTools(z) {
         parameters: z.object({...project, sources: z.array(z.string()).min(2).max(32).optional(),
             anchors: z.array(z.object({cube: z.string(), type: z.enum(['vertex', 'edge', 'face']), id: z.string()})).max(2).optional(),
             mode: z.enum(['auto', 'single', 'double', 'lining', 'decorative']).optional(),
+            intent: z.enum(['raised_pleat', 'inset_join']).optional(),
+            offsetRange: z.tuple([z.number().nonnegative().max(8), z.number().nonnegative().max(8)]).optional(),
             surfaceMode: z.enum(['visible_envelope', 'geometric_envelope']).optional(),
             scoringMode: z.enum(['strict_geometry', 'ysm_artistic', 'author_style']).optional(),
             referenceFaces: z.array(z.object({cube: z.string(), face: z.enum(FACES)})).max(2).optional(),

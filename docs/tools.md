@@ -38,11 +38,23 @@
 
 先获取源块实际下角和自由端。预览时选择 `surfaceMode: "visible_envelope"`，可用 `referenceFaces` 指定外表面。开启 `allowSourceResize` 后可评估非对称自由端，并检查 `sourceResizes` 和 `accessoryResizes`。`trimAmounts` 可指定两块的世界单位缩短量，适合验证单侧或作者给定的短缩。默认外部凸起上限仍为 `0.02`。`scoringMode` 改变评分偏好，显式硬约束继续生效。检查候选所用策略、外部凸起、内部交叠、受影响视角和余留问题，然后查看同机位图。正确拒绝与模型成功修复分别报告，`closestCandidate` 用于分析不合格方案。
 
+## 共边识别与联动旋转
+
+1. `trace_cube_links`：`{"root":"RootPiece","targets":["RootPiece","Mid","Tip"],"tolerance":0.00001}`。只在指定的 2–64 个方块内，按编辑姿态、不计 inflate 比较世界边两端（允许反序）。遇到多个完整共边、环路或不连通时，`ready:false`，检查 `conflicts` 和 `unreachable`，不会返回可误用的半棵树。共面贴合的方块可能有四条共边，请人工指定。
+2. `rotate_linked_cubes`：把识别结果的 `links` 和 `tolerance` 原样带入。下面的边号只是示例。`hinge` 是第一个要移动的子块，`angle` 沿其父边起点到终点按右手定则旋转，单位为度。只移动该子树，选区以外的相邻物不会自动避让。先检查分支、方向和可见缝，再用同一工程和修订号提交 `previewOnly:false`。不属于批量子操作。
+
+```json
+{"links":[{"parent":"RootPiece","child":"Mid","parentEdge":"e8","childEdge":"e10"},{"parent":"Mid","child":"Tip","parentEdge":"e9","childEdge":"e11"}],"hinge":"Mid","angle":7.5,"visualize":true,"previewOnly":true}
+```
+
 ## 镶嵌补块与 UV
+
+`intent` 省略时沿用原搜索。`raised_pleat` 表示外提，`inset_join` 表示内沉，`offsetRange` 是世界单位的非负幅度 `[最小值,最大值]`，两端相等可指定单一幅度。`offsetNormal` 给出参考外向，`actualOffset` 是补面中心相对缝参考面的有符号偏移（外正内负），不是整块最大外凸。以 `maxExternalProtrusion`、接触和覆盖等硬约束决定能否提交；`candidateCount` 是上限，不保证凑满。
+
 
 | 工具 | 主要参数 | 调用参数示例 |
 |---|---|---|
-| `fit_gap_cube` | `sources`、`anchors`、`mode`、`surfaceMode`、`referenceFaces`、`preserveOuterContour`、`preferInset`、`targetInset`、`allowInternalOverlap`、`allowVisibleOverlap`、`maxExternalProtrusion`、`maxNeighborPenetration`、`allowSourceResize`、`allowAsymmetricTrim`、`syncTrims`、`trimAmounts`、`maxTrim`、`maxCubeCount`、`maxGap`、`minGapCoverage`、`preferredThickness`、`candidateRotation`、`scoringMode`、`authorTechniqueId`、`uvMode`、`candidateCount`、`previewOnly`、`views` | `{"sources":["FrontFold","SideFold"],"surfaceMode":"visible_envelope","allowInternalOverlap":true,"allowSourceResize":false,"maxExternalProtrusion":0.02,"candidateCount":3,"previewOnly":true}` |
+| `fit_gap_cube` | `sources`、`anchors`、`mode`、`intent`、`offsetRange`、`surfaceMode`、`referenceFaces`、`preserveOuterContour`、`preferInset`、`targetInset`、`allowInternalOverlap`、`allowVisibleOverlap`、`maxExternalProtrusion`、`maxNeighborPenetration`、`allowSourceResize`、`allowAsymmetricTrim`、`syncTrims`、`trimAmounts`、`maxTrim`、`maxCubeCount`、`maxGap`、`minGapCoverage`、`preferredThickness`、`candidateRotation`、`scoringMode`、`authorTechniqueId`、`uvMode`、`candidateCount`、`previewOnly`、`views` | `{"sources":["FrontFold","SideFold"],"surfaceMode":"visible_envelope","allowInternalOverlap":true,"allowSourceResize":false,"maxExternalProtrusion":0.02,"candidateCount":3,"previewOnly":true}` |
 | `apply_gap_candidate` | `candidateId`、`projectId`、`expectedRevision` | `{"candidateId":"候选ID","projectId":"工程UUID","expectedRevision":123}` |
 | `discard_gap_candidate` | `candidateId`、`projectId`、`expectedRevision` | `{"candidateId":"候选ID"}` |
 | `analyze_uv_density` | `targets`、`excludeDecorations`、`includeLogicalUV`、`includePhysicalPixels`、`groupByBone`、`includeFaces`、`densityTolerance`、分页 | `{"targets":["Head"],"includeFaces":true,"groupByBone":true,"excludeDecorations":true}` |

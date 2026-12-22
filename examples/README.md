@@ -30,3 +30,18 @@ node --test test/public-examples.test.js
 ```
 
 实测检查 36 个方案，首选 `inset` 创建 1 个补块。`maxExternalProtrusion` 为 `0`，`gapCoverage` 为 `1`，`visibleGapArea` 和 `visibleOverlapArea` 均为 `0`。求解器报告的体积采样覆盖率为 `0.4375`。
+
+## 0.3：比较同一条缝的亮褶与收口
+
+在原样件副本尚未补缝时，关闭滑块覆盖，将下面的参数交给 `fit_gap_cube`。本例有意将外凸上限明确设为 `0.11`，只用于这件样件。
+
+```json
+{
+  "sources": ["FrontPleat", "CornerPleat"],
+  "intent": "raised_pleat", "offsetRange": [0.02, 0.10],
+  "maxExternalProtrusion": 0.11, "candidateCount": 3,
+  "mode": "single", "uvMode": "share", "previewOnly": true
+}
+```
+
+换成 `inset_join` 再预览，不要先提交。两次分别比较 `actualOffset` 的正负及绝对值 0.02、0.06、0.10，顺序按评分而非幅度。外提 0.10 档在此样件的覆盖率仅约 84.6%，仍可能通过默认硬约束；要完整遮缝可以提高 `minGapCoverage`，而不是只看外提效果。

@@ -4,10 +4,10 @@
   <p><strong>让语言模型看懂结构、留出空隙、补出自然轮廓。</strong></p>
   <p>面向 Blockbench 的原生长方体建模副驾：从世界坐标、镶嵌补块与多视角视觉验收，到本地教学录制、经验复用和 Agent Skill。</p>
   <p>
-    <a href="dist/ysm_modeling.js"><img alt="release v0.2.0" src="https://img.shields.io/badge/release-v0.2.0-7c3aed?style=flat-square&logo=github&logoColor=white" /></a>
+    <a href="dist/ysm_modeling.js"><img alt="release v0.3.0" src="https://img.shields.io/badge/release-v0.3.0-7c3aed?style=flat-square&logo=github&logoColor=white" /></a>
     <a href="https://github.com/lyingice/BlockbenchSuperAgentMCP/actions/workflows/test.yml"><img alt="Tests passing" src="https://github.com/lyingice/BlockbenchSuperAgentMCP/actions/workflows/test.yml/badge.svg?branch=main" /></a>
     <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/github/license/lyingice/BlockbenchSuperAgentMCP?style=flat-square&color=22c55e" /></a>
-    <img alt="46 MCP tools" src="https://img.shields.io/badge/MCP-46_tools-06b6d4?style=flat-square" />
+    <img alt="48 MCP tools" src="https://img.shields.io/badge/MCP-48_tools-06b6d4?style=flat-square" />
     <img alt="Blockbench 5.2+" src="https://img.shields.io/badge/Blockbench-5.2%2B-10b981?style=flat-square" />
   </p>
   <p>
@@ -20,7 +20,12 @@
 
 **BlockbenchSuperAgentMCP 不是只会“加个方块”的接口。** 它把真实世界坐标、共用下角、自由端、接缝与遮挡关系交给语言模型，同时提供候选补块、固定机位前后图、受保护的工程写入和原生撤销。模型先看懂结构，再预览尝试、检查画面，最后才决定是否落地——每一步都有证据，也能回到原状。
 
-当前版本 `v0.2.0` 提供 **46 个结构化 MCP 工具**，覆盖几何分析、智能镶嵌、视觉验收、UV、教学录制、知识库与批量建模。提交出的部件始终是可继续编辑的 Blockbench 原生 `Cube` 和 `Group`，既服务普通语言模型，也服务正在使用 Blockbench 的建模师。
+当前版本 `v0.3.0` 提供 **48 个结构化 MCP 工具**，覆盖几何分析、智能镶嵌、视觉验收、UV、教学录制、知识库与批量建模。提交出的部件始终是可继续编辑的 Blockbench 原生 `Cube` 和 `Group`，既服务普通语言模型，也服务正在使用 Blockbench 的建模师。
+
+## 0.3：改一折，带动一支
+
+- **共边联动**：在编辑模式中选择同一束的方块，打开「工具 → YSM 共边联动」。核对 JSON 里的 `root` 是要固定的根块，执行识别。选择分支起点，载入参数，调整 `angle` 后再执行以预览。确认后点击应用；一次原生撤销恢复整支。关系仅用于本次操作，不往模型写入约束。
+- **按意图补形**：在「YSM 镶嵌补块」启用滑块，选择外提亮褶或内沉收口，比较有编号的候选和实际偏移。默认外凸上限仍是 `0.02`；想要更强的亮褶时，必须自行评估并明确设置上限。偏移不是最大外凸，不能据此断定没有穿模。
 
 ## 核心能力
 
@@ -35,11 +40,25 @@
 
 ## ASTRA 6.3 能力评分
 
-<div align="center">
-  <img src="assets/astra-6.3-scorecard.png" width="920" alt="ASTRA 6.3 评分：原始 MCP 综合评价 50，强化版 v0.2.0 综合评价 86" />
-</div>
+综合评价从 **50 分**升至 **86 分**，再到 **91 分**。相较原始 MCP，v0.3.0 的综合估分增加 **41 分（+82.0%）**。本次迭代加分最多的是艺术性补形（+8 分）和复杂方块组合（+6 分）。
 
-> **评分说明**：来源为开发讨论中的 AI 主观估分，非标准化测试；综合评价按原表保留。图中强化版 `v0.2.0` 的综合评价为 **86**，原始 MCP 为 **50**。请将其视为阶段性能力对照，而非第三方基准结论。
+> **评分口径**：以下为开发讨论中的 AI 主观估分，v0.3.0 为试用阶段预估。综合评价独立给出，不是分项平均值。百分比只表示评分变化，不代表建模速度、成品质量或测试通过率的实测提升。
+
+| 能力维度 | 原始 MCP | v0.2.0 | v0.3.0 | 原始 → 0.2 | 0.2 → 0.3 | 累计提升 |
+|---|---:|---:|---:|---:|---:|---:|
+| 基础建模 | 85 | 95 | 95 | +11.8% | 0.0% | +11.8% |
+| 空间理解 | 45 | 96 | 97 | +113.3% | +1.0% | +115.6% |
+| 复杂方块组合 | 50 | 90 | **96** | +80.0% | +6.7% | +92.0% |
+| 艺术性补形 | 30 | 83 | **91** | +176.7% | +9.6% | +203.3% |
+| 自主视觉检查 | 55 | 95 | 96 | +72.7% | +1.1% | +74.5% |
+| 作者技巧学习 | 15 | 80 | 80 | +433.3% | 0.0% | +433.3% |
+| 操作安全性 | 55 | 93 | 95 | +69.1% | +2.2% | +72.7% |
+| 普通模型可用性 | 40 | 85 | 90 | +112.5% | +5.9% | +125.0% |
+| **综合评价** | **50** | **86** | **91** | **+72.0%** | **+5.8%** | **+82.0%** |
+
+相对提升 =（新评分 − 基准评分）÷ 基准评分 × 100%，保留一位小数。累计提升以原始 MCP 为基准，不直接相加两段涨幅。低基准分会放大百分比，例如作者技巧学习从 15 分升至 80 分，涨幅为 433.3%，但本次迭代并未加分。
+
+[查看 v0.2.0 历史评分图](assets/astra-6.3-scorecard.png)
 
 ## 一次完整的建模闭环
 
@@ -50,7 +69,7 @@
 
 ## 快速安装
 
-1. 在 Blockbench 桌面版安装并启动 [Blockbench MCP Server](https://github.com/jasonjgardner/blockbench-mcp-plugin)。已验证的宿主组合为 Blockbench `5.2.4` 和 MCP Server `1.10.1`。
+1. 在 Blockbench 桌面版安装并启动 [Blockbench MCP Server](https://github.com/jasonjgardner/blockbench-mcp-plugin)。v0.2.0 已验证的宿主组合为 Blockbench `5.2.4` 和 MCP Server `1.10.1`。
 2. 下载 [dist/ysm_modeling.js](dist/ysm_modeling.js)。在 Blockbench 中打开「文件 → 插件 → 从文件加载插件」，选取本地的 `ysm_modeling.js`。插件在界面中显示为「YSM 建模助手」。
 3. 在 MCP 客户端添加 Streamable HTTP 地址 `http://127.0.0.1:3000/bb-mcp`。如果宿主使用其他端口，填入 Blockbench 状态栏显示的地址。用新的工具列表调用 `ysm_modeling_status({})`，核对 `pluginVersion`、`registeredToolCount` 与当前工程。
 4. 录制和知识库首次使用时，在「工具 → YSM 建模教学录制」中点「授权本地存储」。录制、截图和知识库保存在 Blockbench 用户数据目录的 `ysm-modeling` 下。
@@ -84,7 +103,7 @@ npm run build
 node scripts/generate-icon.mjs
 ```
 
-## v0.2.0 的回放边界
+## 回放边界
 
 `semantic` 重执行已有完整参数证据的个别建模操作。`native_delta` 回放受支持的原生 Undo 差异。带有位图变化的步骤可能需要用 `snapshot` 查看。大模型在启用教学录制时可能出现明显交互延迟。
 

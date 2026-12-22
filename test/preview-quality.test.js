@@ -229,7 +229,22 @@ test('Three r129 离屏 WebGL 验证贴图透明、拾取、遮挡、前后缝�
             import {previewTools, resetPreviews, renderComponent} from './src/preview.js';
             import {relationshipTools} from './src/relationships.js';
             import {installProjectState} from './src/transaction.js';
+            import {articulationTools} from './src/articulation.js';
+            import {gapTools} from './src/gap.js';
             try {
+                const setup = (${fixture.toString()})(THREE, zod.z, articulationTools, gapTools, installProjectState);
+                globalThis.Texture = {all: []};
+                const a = setup.cube('a', [0,0,0], [2,4,.5], {faces: {}});
+                const b = setup.cube('b', [2,4,0], [4,8,.5], {faces: {}});
+                const rotated = setup.run('rotate_linked_cubes', {links: [{parent:'a', child:'b', parentEdge:'e11', childEdge:'e8'}],
+                    angle: 15, hinge: 'b', visualize:true});
+                if (!rotated.previewOnly || rotated.imageCount !== 1 || b.rotation[2]) throw Error('Linked preview failed');
+                b.from = [3,0,0]; b.to = [5,4,.5];
+                const fold = setup.run('fit_gap_cube', {sources:['a','b'], mode:'single', intent:'raised_pleat', uvMode:'none',
+                    candidateCount:3, views:['front','iso_front_right'], visualize:true});
+                if (fold.imageCount !== 2 || fold.candidates.length !== 3 || Cube.all.length !== 2) throw Error('Fold preview failed');
+                setup.stop();
+                resetPreviews();
                 (${verifyWebGL.toString()})(${fixture.toString()}, previewTools, relationshipTools, installProjectState, resetPreviews, renderComponent);
                 document.querySelector('main').textContent = 'PASS';
             } catch (error) {

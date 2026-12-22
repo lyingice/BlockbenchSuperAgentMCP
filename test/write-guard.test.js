@@ -19,10 +19,13 @@ test('写工具 schema 要求保护字段，预览工具依提交模式判断', 
     const guarded = protectSchema(z, { name: 'mirror_component', parameters: base });
     assert.equal(guarded.safeParse({}).success, false);
     assert.equal(guarded.safeParse(request()).success, true);
-    const fit = protectSchema(z, { name: 'fit_gap_cube', parameters: base });
-    assert.equal(fit.safeParse({}).success, true);
-    assert.equal(isModelWrite('fit_gap_cube', {}), false);
-    assert.equal(isModelWrite('fit_gap_cube', { previewOnly: false }), true);
+    for (const name of ['fit_gap_cube', 'rotate_linked_cubes']) {
+        const schema = protectSchema(z, { name, parameters: base });
+        assert.equal(schema.safeParse({}).success, true);
+        assert.equal(isModelWrite(name, {}), false);
+        assert.equal(isModelWrite(name, { previewOnly: false }), true);
+        assert.equal(schema.parse(request()).expectedRevision, projectState().revision);
+    }
 });
 
 test('幂等重试在同一工程返回首次提交结果并拒绝复用不同参数', async () => {

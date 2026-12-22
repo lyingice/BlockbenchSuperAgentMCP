@@ -11,16 +11,18 @@ import { relationshipTools } from './relationships.js';
 import { checkProject, installProjectState, projectState, stateTools } from './transaction.js';
 import { prepareUvAssignment, uvTools } from './uv.js';
 import { createWriteLedger, isModelWrite, protectSchema } from './write-guard.js';
+import { articulationTools } from './articulation.js';
+import { traceTools } from './trace-links.js';
 
 const ID = 'ysm_modeling';
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const ledger = createWriteLedger();
 let registrationError;
 let lastToolError;
 const offlineTools = new Set(['ysm_modeling_status', 'get_model_project_state', 'modeling_record_get', 'modeling_record_list', 'modeling_record_export', 'modeling_record_replay']);
 const readOnlyTools = new Set([
     'ysm_modeling_status', 'get_model_operation_status', 'pick_geometry_from_preview', 'preview_issue', 'analyze_uv_style',
-    'get_model_project_state', 'get_cube_geometry', 'inspect_cube_relationships', 'visualize_geometry',
+    'trace_cube_links', 'get_model_project_state', 'get_cube_geometry', 'inspect_cube_relationships', 'visualize_geometry',
     'preview_component', 'preview_compare', 'inspect_silhouette', 'inspect_intersections', 'inspect_z_fighting', 'inspect_gaps',
     'analyze_uv_density', 'inspect_uv_quality', 'modeling_record_list', 'modeling_record_get', 'knowledge_search', 'knowledge_get', 'knowledge_preview',
 ]);
@@ -56,7 +58,7 @@ function diagnosticsTools(z) {
 function createTools(z) {
     const tools = [
         ...diagnosticsTools(z), ...inspectionControlTools(z), ...stateTools(z), ...geometryTools(z), ...relationshipTools(z), ...gapTools(z), ...previewTools(z),
-        ...uvTools(z), ...modelingTools(z), ...recordingTools(z), ...knowledgeTools(z),
+        ...traceTools(z), ...articulationTools(z), ...uvTools(z), ...modelingTools(z), ...recordingTools(z), ...knowledgeTools(z),
     ];
     return [...tools, ...batchTools(z, tools, {
         ...modelingPreparers, apply_gap_candidate: prepareGapCandidate,
@@ -149,6 +151,7 @@ function disposeMcp() {
 const shortcuts = {
     ysm_modeling_status: '检查插件和 MCP 状态', get_cube_geometry: '查询方块几何', preview_component: '局部多角度预览',
     inspect_cube_relationships: '检查方块关系', fit_gap_cube: '预览镶嵌补块',
+    trace_cube_links: '识别共边树', rotate_linked_cubes: '联动旋转分支',
     analyze_uv_density: '分析 UV 密度', assign_uv_inherit_density: '预览继承 UV',
 };
 
@@ -157,6 +160,8 @@ function suggestedArgs(name) {
     if (name === 'get_cube_geometry') return { includeEdges: true, includeNormals: true, includeParentTransform: true };
     if (name === 'preview_component') return { views: ['front', 'left', 'iso_front_left'], contextMode: 'ghost', showPivot: true };
     if (name === 'fit_gap_cube') return { sources: selected.slice(0, 2), previewOnly: true };
+    if (name === 'trace_cube_links') return { root: selected[0], targets: selected };
+    if (name === 'rotate_linked_cubes') return { links: [], hinge: selected[1], angle: 7.5, previewOnly: true, visualize: true };
     if (name === 'inspect_silhouette') return { ...(selected.length ? { ids: selected } : {}), limit: 20 };
     if (name === 'inspect_cube_relationships') return { ids: selected, visualize: true };
     if (name === 'assign_uv_inherit_density') return { targets: selected.slice(1), reference: selected[0], previewOnly: true };
@@ -171,11 +176,20 @@ function gapControls(input, requestPreview) {
     const enable = document.createElement('input');
     enable.type = 'checkbox';
     enableLabel.append(enable, ' 使用滑块覆盖 JSON 对应参数');
-    panel.append(title, enableLabel);
+    const intent = document.createElement('select');
+    intent.setAttribute('aria-label', '补形意图');
+    for (const [value, text] of [['', '自动'], ['raised_pleat', '外提亮褶'], ['inset_join', '内沉收口']]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = text;
+        intent.append(option);
+    }
+    panel.append(title, enableLabel, document.createElement('br'), '补形意图 ', intent);
     const controls = [
         ['左侧缩短', 0, 2, 0.01, 0], ['右侧缩短', 0, 2, 0.01, 0],
         ['补块厚度', 0.01, 2, 0.01, 0.30], ['表面内缩', 0, 0.30, 0.005, 0.005],
         ['绕父级 Y 旋转（可选角度）', -180, 180, 1, 0],
+        ['最小偏移', 0, 0.5, 0.005, 0.005], ['最大偏移', 0, 0.5, 0.005, 0.015],
     ];
     let timer;
     const rotationLabel = document.createElement('label');
@@ -199,15 +213,33 @@ function gapControls(input, requestPreview) {
         let args;
         try { args = JSON.parse(input.value); } catch { return; }
         if (!Array.isArray(args?.sources) || args.sources.length !== 2) return;
-        const [left, right, thickness, inset, yaw] = sliders.map(slider => Number(slider.value));
+        const [left, right, thickness, inset, yaw, low, high] = sliders.map(slider => Number(slider.value));
         Object.assign(args, { previewOnly: true, allowSourceResize: true, trimAmounts: [left, right],
             maxTrim: Math.max(0.5, left, right), preferredThickness: thickness, targetInset: inset });
+        if (intent.value) {
+            args.intent = intent.value;
+            args.offsetRange = [low, high];
+            args.candidateCount ??= 3;
+            delete args.targetInset;
+        } else {
+            delete args.intent;
+            delete args.offsetRange;
+        }
         if (rotation.checked) args.candidateRotation = [0, yaw, 0];
         else delete args.candidateRotation;
         input.value = JSON.stringify(args, null, 2);
+        input.dispatchEvent(new Event('input'));
         clearTimeout(timer);
-        timer = setTimeout(requestPreview, 350);
+        const snapshot = input.value;
+        timer = setTimeout(() => { if (enable.checked && input.value === snapshot) requestPreview(); }, 350);
     }
+    panel.append(document.createElement('br'), '外凸上限默认 0.02；偏移范围不会放宽上限。');
+    function toggleIntent() {
+        sliders[3].disabled = Boolean(intent.value);
+        sliders[5].disabled = sliders[6].disabled = !intent.value;
+    }
+    toggleIntent();
+    intent.addEventListener('change', toggleIntent);
     panel.addEventListener('change', update);
     return { panel, cancel: () => clearTimeout(timer) };
 }
@@ -237,8 +269,10 @@ function showToolbox(initialTool) {
         statusLine.textContent = `v${status.pluginVersion} · MCP ${status.registeredToolCount} 项 · ${Project?.name || '未打开工程'} · 本地存储${status.storagePermission ? '可用' : '待授权'}`;
     };
     let submit;
+    let generation = 0;
     const gap = gapControls(input, () => { if (select.value === 'fit_gap_cube') submit?.(); });
     const change = () => {
+        generation++;
         const tool = tools.find(item => item.name === select.value);
         description.textContent = tool.description;
         gap.cancel();
@@ -247,6 +281,7 @@ function showToolbox(initialTool) {
         input.value = JSON.stringify(suggestedArgs(tool.name), null, 2);
         output.replaceChildren();
     };
+    input.addEventListener('input', () => { generation++; gap.cancel(); output.replaceChildren(); });
     select.addEventListener('change', change);
     change();
     panel.append(statusLine, select, description, gap.panel, input, output);
@@ -260,7 +295,7 @@ function showToolbox(initialTool) {
         output.append(image);
     }
 
-    async function showResult(result) {
+    async function showResult(result, request) {
         const content = result.content || [];
         for (const item of content) {
             if (item.type === 'image') appendImage(item);
@@ -271,19 +306,51 @@ function showToolbox(initialTool) {
             try { data = JSON.parse(text); } catch { data = { message: text }; }
         }
         if (select.value === 'fit_gap_cube') {
-            for (const candidate of data.candidates || []) {
+            for (const [index, candidate] of (data.candidates || []).entries()) {
                 const candidateId = candidate.candidateId || candidate.id;
                 if (!candidateId || candidate.eligible === false || candidate.acceptable === false || candidate.hardConstraintsSatisfied === false) continue;
                 const button = document.createElement('button');
-                button.textContent = `应用${candidate.strategy ? ` ${candidate.strategy}` : ''}候选`;
+                const offset = candidate.actualOffset == null ? '' : ` · 偏移 ${candidate.actualOffset}`;
+                button.textContent = `应用候选 ${index + 1} · ${candidate.strategy}${offset}`;
                 button.addEventListener('click', async () => {
                     button.disabled = true;
                     const tool = tools.find(item => item.name === 'apply_gap_candidate');
                     output.replaceChildren();
                     await showResult(await executeTool(tool, { candidateId, projectId: data.projectId, expectedRevision: data.revision }));
                 });
-                output.append(button);
+                const row = document.createElement('div');
+                row.append(button, ` 覆盖 ${(candidate.gapCoverage * 100).toFixed(1)}% · 最大外凸 ${candidate.maxExternalProtrusion}`);
+                output.append(row);
             }
+        }
+        if (select.value === 'trace_cube_links' && data.ready) {
+            const hinge = document.createElement('select');
+            hinge.setAttribute('aria-label', '联动分支起点');
+            const names = new Map(Cube.all.map(cube => [cube.uuid, cube.name]));
+            for (const { child, parentEdge } of data.links) {
+                const option = document.createElement('option');
+                option.value = child;
+                option.textContent = `${names.get(child)} · ${child.slice(0, 8)} · 父边 ${parentEdge}`;
+                hinge.append(option);
+            }
+            const next = document.createElement('button');
+            next.textContent = '载入分支旋转参数';
+            next.addEventListener('click', () => {
+                select.value = 'rotate_linked_cubes';
+                change();
+                input.value = JSON.stringify({ links: data.links, hinge: hinge.value, tolerance: data.tolerance,
+                    angle: 7.5, previewOnly: true, visualize: true, projectId: data.projectId, expectedRevision: data.revision }, null, 2);
+            });
+            output.append(hinge, next);
+        }
+        if (select.value === 'rotate_linked_cubes' && data.previewOnly && request && data.projectId && data.revision != null) {
+            const apply = document.createElement('button');
+            apply.textContent = `应用已预览的旋转 ${request.angle}°`;
+            apply.addEventListener('click', () => {
+                run({ ...request, previewOnly: false, visualize: false,
+                    projectId: data.projectId, expectedRevision: data.revision });
+            });
+            output.append(apply);
         }
         if (select.value.startsWith('inspect_') && Array.isArray(data.issues)) {
             const issueTool = tools.find(item => item.name === 'preview_issue');
@@ -355,14 +422,21 @@ function showToolbox(initialTool) {
             output.textContent = '参数不是有效的 JSON 对象。';
             return false;
         }
+        return run(args);
+    };
+    function run(args) {
+        if (dialog !== box || busy) return false;
+        gap.cancel();
+        const ticket = ++generation;
         output.textContent = '正在执行…';
         busy = true;
         executeTool(tools.find(item => item.name === select.value), args, undefined, { interactive: true }).then(result => {
+            if (dialog !== box || ticket !== generation) return;
             output.replaceChildren();
-            return showResult(result);
+            return showResult(result, args);
         }).finally(() => { busy = false; });
         return false;
-    };
+    }
     const box = new Dialog(`${ID}_tools`, {
         title: 'YSM 建模工具', width: 630, lines: [], confirmText: '执行', cancelText: '关闭',
         onOpen() { box.object?.querySelector('.dialog_content')?.replaceChildren(panel); },
@@ -391,6 +465,7 @@ host.register(ID, {
         addAction('status', 'YSM 插件状态', 'info', () => showToolbox('ysm_modeling_status'));
         addAction('toolbox', 'YSM 建模工具', 'view_in_ar', () => showToolbox());
         addAction('preview', 'YSM 局部预览', 'visibility', () => showToolbox('preview_component'));
+        addAction('links', 'YSM 共边联动', 'link', () => showToolbox('trace_cube_links'));
         addAction('fit', 'YSM 镶嵌补块', 'extension', () => showToolbox('fit_gap_cube'));
         addAction('inspect', 'YSM 模型检查', 'find_in_page', () => showToolbox('inspect_silhouette'));
         addAction('recording', 'YSM 建模教学录制', 'fiber_manual_record', showRecordingPanel);

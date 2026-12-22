@@ -7,7 +7,7 @@ const modelWrites = new Set([
     'apply_model_operations', 'apply_gap_candidate', 'resize_from_anchor', 'adaptive_vertex_extrude',
     'create_bent_cube_chain', 'create_edge_trim', 'create_layered_cubes', 'mirror_component',
 ]);
-const previewWrites = new Set(['fit_gap_cube', 'assign_uv_inherit_density']);
+const previewWrites = new Set(['fit_gap_cube', 'assign_uv_inherit_density', 'rotate_linked_cubes']);
 
 export function isModelWrite(name, args) {
     return modelWrites.has(name) || (previewWrites.has(name) && args.previewOnly === false);

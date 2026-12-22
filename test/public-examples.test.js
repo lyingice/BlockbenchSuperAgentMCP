@@ -58,6 +58,22 @@ test('公开裙摆样件以默认 0.02 上限拟合并应用补块', context => 
     loadProject(model);
     const before = geometrySnapshot();
     const tool = gapTools(z).find(item => item.name === 'fit_gap_cube');
+    for (const intent of ['raised_pleat', 'inset_join']) {
+        const preview = tool.execute(tool.parameters.parse({
+            sources: ['FrontPleat', 'CornerPleat'], intent, offsetRange: [0.02, 0.10], maxExternalProtrusion: 0.11,
+            mode: 'single', uvMode: 'share', previewOnly: true, visualize: false, candidateCount: 3,
+        }));
+        assert.equal(preview.status, 'candidates_ready', JSON.stringify(preview.closestCandidate?.blockers));
+        const offsets = preview.candidates.map(c => c.actualOffset);
+        context.diagnostic(`${intent}: ${JSON.stringify(offsets)}`);
+        assert.deepEqual([...new Set(offsets.map(Math.abs))].sort((a, b) => a - b), [0.02, 0.06, 0.10]);
+        for (const candidate of preview.candidates) {
+            assert.equal(candidate.actualOffset > 0, intent === 'raised_pleat');
+            assert.ok(candidate.eligible && candidate.maxExternalProtrusion <= 0.11);
+            assert.equal(candidate.evidence.maxNeighborPenetration, 0);
+        }
+        assert.deepEqual(geometrySnapshot(), before);
+    }
     const result = tool.execute(tool.parameters.parse({
         sources: ['FrontPleat', 'CornerPleat'],
         mode: 'single', uvMode: 'share', previewOnly: true, visualize: false,
