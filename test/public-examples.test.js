@@ -64,6 +64,30 @@ test('公开裙摆样件以默认 0.02 上限拟合并应用补块', context => 
             mode: 'single', uvMode: 'share', previewOnly: true, visualize: false, candidateCount: 3,
         }));
         assert.equal(preview.status, 'candidates_ready', JSON.stringify(preview.closestCandidate?.blockers));
+        const compact = tool.execute(tool.parameters.parse({
+            sources: ['FrontPleat', 'CornerPleat'], intent, offsetRange: [0.02, 0.10], maxExternalProtrusion: 0.11,
+            mode: 'single', uvMode: 'share', previewOnly: true, responseMode: 'compact', candidateCount: 3,
+        }));
+        assert.ok(!compact.content && !compact.warnings?.some(w => w.includes('预览图不可用')));
+        const inspect = gapTools(z).find(t => t.name === 'inspect_gap_candidate');
+        for (const [i, row] of compact.candidates.entries()) {
+            assert.equal(row.specs, undefined);
+            assert.equal(row.visibleGapArea, preview.candidates[i].visibleGapArea);
+            assert.deepEqual(row.unresolvedIssues, preview.candidates[i].unresolvedIssues);
+            const args = {candidateId: row.candidateId, visualize: false};
+            const detail = inspect.execute(args);
+            assert.deepEqual(detail.candidate.specs, preview.candidates[i].specs);
+            assert.equal(detail.candidate.candidateId, row.candidateId);
+            const source = Cube.all[0];
+            const original = source.to[0];
+            source.to[0] += 0.1;
+            assert.throws(() => inspect.execute(args), {code: 'CANDIDATE_STALE'});
+            source.to[0] = original;
+        }
+        const size = data => Buffer.byteLength(JSON.stringify(data));
+        assert.equal(compact.candidates.length, 3);
+        assert.ok(size(compact) < size(preview));
+        context.diagnostic(`JSON bytes ${size(preview)} -> ${size(compact)}`);
         const offsets = preview.candidates.map(c => c.actualOffset);
         context.diagnostic(`${intent}: ${JSON.stringify(offsets)}`);
         assert.deepEqual([...new Set(offsets.map(Math.abs))].sort((a, b) => a - b), [0.02, 0.06, 0.10]);

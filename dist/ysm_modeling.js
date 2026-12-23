@@ -172,8 +172,8 @@
       return void 0;
     };
     util2.isInteger = typeof Number.isInteger === "function" ? (val) => Number.isInteger(val) : (val) => typeof val === "number" && Number.isFinite(val) && Math.floor(val) === val;
-    function joinValues(array2, separator = " | ") {
-      return array2.map((val) => typeof val === "string" ? `'${val}'` : val).join(separator);
+    function joinValues(array3, separator = " | ") {
+      return array3.map((val) => typeof val === "string" ? `'${val}'` : val).join(separator);
     }
     util2.joinValues = joinValues;
     util2.jsonStringifyReplacer = (_, value) => {
@@ -4112,8 +4112,8 @@
     nodes.forEach(visit);
     return [...cubes];
   }
-  function vec(array2) {
-    return new THREE.Vector3().fromArray(array2);
+  function vec(array3) {
+    return new THREE.Vector3().fromArray(array3);
   }
   function nativeMatrix(mesh) {
     mesh.updateWorldMatrix(true, false);
@@ -4122,8 +4122,8 @@
   function displaying() {
     return Modes.display || Modes.selected?.id === "display";
   }
-  function rootMatrix(pose2) {
-    if (pose2 === "edit" && displaying()) {
+  function rootMatrix(pose4) {
+    if (pose4 === "edit" && displaying()) {
       const offset = Format.centered_grid === false ? -8 : 0;
       return new THREE.Matrix4().makeTranslation(offset, 0, offset);
     }
@@ -4145,13 +4145,13 @@
     const position = vec(origin || [0, 0, 0]);
     return parentUsesAbsolutePosition(parent) ? position.sub(vec(parent.origin)) : position;
   }
-  function parentMatrix(parent, { pose: pose2 = "viewport" } = {}) {
-    if (!Format.bone_rig || !isGroup(parent)) return rootMatrix(pose2);
-    if (pose2 === "viewport" && parent.mesh) return nativeMatrix(parent.mesh);
+  function parentMatrix(parent, { pose: pose4 = "viewport" } = {}) {
+    if (!Format.bone_rig || !isGroup(parent)) return rootMatrix(pose4);
+    if (pose4 === "viewport" && parent.mesh) return nativeMatrix(parent.mesh);
     const position = localPosition(parent.origin, parent.parent);
     const rotation = formatRotation(parent.rotation, parent.mesh?.rotation.order);
     const scale = vec((parent.scale || [1, 1, 1]).map((value) => value || 1e-7));
-    return parentMatrix(parent.parent, { pose: pose2 }).multiply(new THREE.Matrix4().compose(position, rotation, scale));
+    return parentMatrix(parent.parent, { pose: pose4 }).multiply(new THREE.Matrix4().compose(position, rotation, scale));
   }
   function cubeScale(spec) {
     if (!Format.rotate_cubes || !spec.rescale) return new THREE.Vector3(1, 1, 1);
@@ -4162,10 +4162,10 @@
     });
     return new THREE.Vector3(factors[1] * factors[2], factors[0] * factors[2], factors[0] * factors[1]);
   }
-  function composeCube(spec, parent, pose2) {
+  function composeCube(spec, parent, pose4) {
     const position = localPosition(spec.origin, Format.bone_rig ? parent : null);
     const rotation = formatRotation(spec.rotation, spec.mesh?.rotation.order);
-    return parentMatrix(parent, { pose: pose2 }).multiply(new THREE.Matrix4().compose(position, rotation, cubeScale(spec)));
+    return parentMatrix(parent, { pose: pose4 }).multiply(new THREE.Matrix4().compose(position, rotation, cubeScale(spec)));
   }
   function endpoints(spec, inflate) {
     const stretch = spec.stretch || [1, 1, 1];
@@ -4232,14 +4232,14 @@
       rank
     };
   }
-  function cubeMatrix(cube, pose2) {
-    const useMesh = cube.mesh && (pose2 === "viewport" || pose2 === "edit" && !Modes.animate && !displaying());
-    return useMesh ? nativeMatrix(cube.mesh) : composeCube(cube, cube.parent, pose2);
+  function cubeMatrix(cube, pose4) {
+    const useMesh = cube.mesh && (pose4 === "viewport" || pose4 === "edit" && !Modes.animate && !displaying());
+    return useMesh ? nativeMatrix(cube.mesh) : composeCube(cube, cube.parent, pose4);
   }
   function geometryFor(cube, options = {}) {
-    const pose2 = options.pose || "viewport";
-    const readViewport = Boolean(options.readViewport && (pose2 === "viewport" || !Modes.animate && !displaying()));
-    return buildGeometry(cube, cubeMatrix(cube, pose2), cube, { ...options, readViewport });
+    const pose4 = options.pose || "viewport";
+    const readViewport = Boolean(options.readViewport && (pose4 === "viewport" || !Modes.animate && !displaying()));
+    return buildGeometry(cube, cubeMatrix(cube, pose4), cube, { ...options, readViewport });
   }
   function boundsForCube(cube, options) {
     const [from, to] = endpoints(cube, options.includeInflate === false ? 0 : cube.inflate || 0);
@@ -4269,10 +4269,22 @@
     };
   }
   function formatGeometry(cube, args) {
-    const geometry2 = geometryFor(cube, { ...args, readViewport: (args.includeVertices ?? true) && args.space !== "local" });
+    const projected = args.responseMode === "compact" || Boolean(args.vertexIds);
+    const geometry2 = geometryFor(cube, { ...args, readViewport: !projected && (args.includeVertices ?? true) && args.space !== "local" });
     const precision = args.precision ?? 5;
     const round2 = (value) => Number(value.toFixed(precision));
-    const array2 = (value) => value.toArray().map(round2);
+    const array3 = (value) => value.toArray().map(round2);
+    if (projected) {
+      const ids = args.vertexIds ?? corners.map((_, index) => `v${index}`);
+      return { id: cube.uuid, vertices: ids.map((vertexId) => {
+        const i = Number(vertexId.slice(1));
+        return {
+          vertexId,
+          ...args.space !== "world" ? { local: array3(geometry2.localVertices[i]) } : {},
+          ...args.space !== "local" ? { world: array3(geometry2.vertices[i]) } : {}
+        };
+      }) };
+    }
     const rankNames = ["point", "line", "plane", "solid"];
     const parentChain = [];
     for (let parent = cube.parent; isGroup(parent); parent = parent.parent) {
@@ -4287,18 +4299,18 @@
       to: cube.to.map(round2),
       origin: cube.origin.map(round2),
       rotation: cube.rotation.map(round2),
-      originalSize: array2(geometry2.originalSize),
-      signedSize: array2(geometry2.signedSize),
-      actualSize: array2(geometry2.dimensions),
+      originalSize: array3(geometry2.originalSize),
+      signedSize: array3(geometry2.signedSize),
+      actualSize: array3(geometry2.dimensions),
       classification: rankNames[geometry2.rank],
-      worldPivot: array2(geometry2.worldPivot),
+      worldPivot: array3(geometry2.worldPivot),
       worldMatrix: geometry2.matrix.elements.map(round2),
-      localAxesWorld: geometry2.axes.map(array2),
-      aabb: { min: array2(geometry2.bounds.min), max: array2(geometry2.bounds.max) },
+      localAxesWorld: geometry2.axes.map(array3),
+      aabb: { min: array3(geometry2.bounds.min), max: array3(geometry2.bounds.max) },
       obb: {
-        center: array2(geometry2.center),
-        axes: geometry2.axes.map(array2),
-        halfSize: array2(geometry2.dimensions.clone().multiplyScalar(0.5)),
+        center: array3(geometry2.center),
+        axes: geometry2.axes.map(array3),
+        halfSize: array3(geometry2.dimensions.clone().multiplyScalar(0.5)),
         orthogonal: Math.max(...[[0, 1], [0, 2], [1, 2]].map(([a, b]) => Math.abs(geometry2.axes[a].dot(geometry2.axes[b])))) < EPSILON
       },
       parentChain
@@ -4307,27 +4319,27 @@
       result.vertices = geometry2.vertices.map((vertex, index) => ({
         vertexId: `v${index}`,
         corner: corners[index],
-        original: array2(geometry2.originalVertices[index]),
-        ...args.space !== "world" ? { local: array2(geometry2.localVertices[index]) } : {},
-        ...args.space !== "local" ? { world: array2(vertex), ...geometry2.renderVertices ? { viewport: array2(geometry2.renderVertices[index]) } : {} } : {}
+        original: array3(geometry2.originalVertices[index]),
+        ...args.space !== "world" ? { local: array3(geometry2.localVertices[index]) } : {},
+        ...args.space !== "local" ? { world: array3(vertex), ...geometry2.renderVertices ? { viewport: array3(geometry2.renderVertices[index]) } : {} } : {}
       }));
     }
     if (args.includeEdges) result.edges = geometry2.edges.map((edge) => ({ ...edge, vertices: edge.vertices.map((index) => `v${index}`), length: round2(edge.length) }));
     if (args.includeFaces || args.includeNormals) result.faces = geometry2.faces.map((face) => ({
       id: face.id,
-      center: array2(face.center),
+      center: array3(face.center),
       area: round2(face.area),
       enabled: face.enabled,
       vertices: face.vertices.map((index) => `v${index}`),
-      ...args.includeNormals ? { normal: array2(face.normal) } : {}
+      ...args.includeNormals ? { normal: array3(face.normal) } : {}
     }));
     if (args.includeInflate ?? true) {
       const before = geometryFor(cube, { ...args, includeInflate: false });
       result.inflate = {
         amount: cube.inflate || 0,
         stretch: cube.stretch || [1, 1, 1],
-        uninflatedSize: array2(before.dimensions),
-        sizeDelta: array2(geometry2.dimensions.clone().sub(before.dimensions))
+        uninflatedSize: array3(before.dimensions),
+        sizeDelta: array3(geometry2.dimensions.clone().sub(before.dimensions))
       };
     }
     if (args.includeUV ?? true) result.uv = uvInformation(cube);
@@ -4335,7 +4347,15 @@
   }
   function queryGeometry(args) {
     const start = performance.now();
-    let cubes = resolveCubes(args.ids, { includeChildren: args.includeChildren, all: args.all });
+    if (args.ids && args.targets) throw modelError("INVALID_TARGETS", "ids \u548C targets \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u3002");
+    const projected = args.responseMode === "compact" || Boolean(args.vertexIds);
+    if (projected && (args.includeVertices === false || args.includeEdges || args.includeFaces || args.includeNormals || args.includeUV || args.includeParentTransform)) {
+      throw modelError("INVALID_VERTEX_PROJECTION", "\u89D2\u70B9\u6295\u5F71\u4E0D\u80FD\u5173\u95ED\u9876\u70B9\u6216\u540C\u65F6\u8BF7\u6C42\u8FB9\u3001\u9762\u3001\u6CD5\u7EBF\u3001UV \u6216\u7236\u53D8\u6362\u3002");
+    }
+    if (args.vertexIds && new Set(args.vertexIds).size !== args.vertexIds.length) {
+      throw modelError("INVALID_VERTEX_PROJECTION", "vertexIds \u4E0D\u80FD\u91CD\u590D\u3002");
+    }
+    let cubes = resolveCubes(args.ids ?? args.targets, { includeChildren: args.includeChildren, all: args.all });
     if (args.bounds) {
       const { min, max } = args.bounds;
       if (min.some((value, axis) => value > max[axis])) throw modelError("INVALID_BOUNDS", "\u67E5\u8BE2\u8303\u56F4\u7684 min \u5FC5\u987B\u5C0F\u4E8E\u6216\u7B49\u4E8E max\u3002");
@@ -4343,16 +4363,16 @@
       cubes = cubes.filter((cube) => boundsForCube(cube, args).intersectsBox(bounds));
     }
     const offset = args.offset ?? 0;
-    const limit = args.limit ?? 20;
-    const result = cubes.slice(offset, offset + limit).map((cube) => formatGeometry(cube, args));
+    const limit2 = args.limit ?? 20;
+    const result = cubes.slice(offset, offset + limit2).map((cube) => formatGeometry(cube, args));
     return {
       pose: args.pose || "viewport",
       animatedViewport: Boolean(Modes.animate),
       space: args.space || "both",
       total: cubes.length,
       offset,
-      nextOffset: offset + limit < cubes.length ? offset + limit : null,
-      elapsedMs: performance.now() - start,
+      nextOffset: offset + limit2 < cubes.length ? offset + limit2 : null,
+      ...projected ? { includeInflate: args.includeInflate ?? true, precision: args.precision ?? 5 } : { elapsedMs: performance.now() - start },
       cubes: result
     };
   }
@@ -4363,6 +4383,9 @@
       description: "\u8BFB\u53D6\u957F\u65B9\u4F53\u7684\u7A33\u5B9A\u89D2\u70B9\u3001\u8FB9\u3001\u9762\u3001\u4E16\u754C\u77E9\u9635\u3001\u9AA8\u9ABC\u94FE\u548C\u5305\u56F4\u76D2\u3002\u672A\u6307\u5B9A UUID \u65F6\u8BFB\u53D6\u9009\u533A\uFF0C\u53EF\u5206\u9875\u3002",
       parameters: z.object({
         ids: z.array(z.string()).max(500).optional().describe("\u65B9\u5757\u6216\u9AA8\u9ABC UUID\u3002\u552F\u4E00\u540D\u79F0\u4E5F\u53EF\u7528\u3002"),
+        targets: z.array(z.string().min(1)).min(1).max(500).optional().describe("ids \u7684\u522B\u540D\uFF0C\u4E8C\u9009\u4E00\u3002"),
+        responseMode: z.enum(["standard", "compact"]).optional().describe("compact \u4EC5\u8FD4\u56DE\u9876\u70B9\u5750\u6807\u53CA\u67E5\u8BE2\u4E0A\u4E0B\u6587\u3002"),
+        vertexIds: z.array(z.string().regex(/^v[0-7]$/)).min(1).max(8).optional().describe("\u4EC5\u8FD4\u56DE\u6307\u5B9A\u89D2\u70B9\uFF0C\u4E0D\u80FD\u540C\u65F6\u8BF7\u6C42\u8FB9\u3001\u9762\u3001\u6CD5\u7EBF\u3001UV \u6216\u7236\u53D8\u6362\u3002"),
         includeChildren: z.boolean().optional(),
         all: z.boolean().optional(),
         space: z.enum(["world", "local", "both"]).optional(),
@@ -4390,8 +4413,8 @@
     return typeof Project === "undefined" ? null : Project;
   }
   function advanceRevision() {
-    const project3 = activeProject();
-    if (project3) revisions.set(project3, ++nextRevision);
+    const project4 = activeProject();
+    if (project4) revisions.set(project4, ++nextRevision);
   }
   function installProjectState() {
     const events = ["finished_edit", "undo", "redo"];
@@ -4402,11 +4425,11 @@
     };
   }
   function projectState() {
-    const project3 = activeProject();
-    if (project3 && !revisions.has(project3)) revisions.set(project3, ++nextRevision);
+    const project4 = activeProject();
+    if (project4 && !revisions.has(project4)) revisions.set(project4, ++nextRevision);
     return {
-      projectId: project3?.uuid ?? null,
-      revision: project3 ? revisions.get(project3) : null,
+      projectId: project4?.uuid ?? null,
+      revision: project4 ? revisions.get(project4) : null,
       mode: Modes.selected?.id ?? null
     };
   }
@@ -4506,7 +4529,7 @@
   }
   function runTransaction(label, options, mutate) {
     const state = checkProject({ modes: ["edit"], ...options });
-    const project3 = activeProject();
+    const project4 = activeProject();
     const undo = Undo;
     if (undo.current_save || globalThis.Transformer?.dragging || globalThis.Painter?.painting) {
       throw modelError("EDIT_IN_PROGRESS", "\u8BF7\u5148\u7ED3\u675F\u5F53\u524D Blockbench \u7F16\u8F91\u3002");
@@ -4521,7 +4544,7 @@
     if (options.bitmap) aspects.bitmap = true;
     if (options.uv_mode) aspects.uv_mode = true;
     const scope = trackedScope(aspects);
-    const saved = project3.saved;
+    const saved = project4.saved;
     const oldHistory = [...undo.history];
     const oldIndex = undo.index;
     let before;
@@ -4534,7 +4557,7 @@
       result = mutate(createContext(scope, aspects, callbacks));
       if (result?.then) throw modelError("ASYNC_TRANSACTION", "\u539F\u5B50\u7F16\u8F91\u53EA\u652F\u6301\u540C\u6B65\u63D0\u4EA4\u3002");
       if (result?.ok === false) throw modelError(result.code || "EDIT_FAILED", result.error || "\u5EFA\u6A21\u64CD\u4F5C\u5931\u8D25\u3002", result);
-      if (activeProject() !== project3) throw modelError("PROJECT_CHANGED", "\u7F16\u8F91\u671F\u95F4\u5207\u6362\u4E86\u5DE5\u7A0B\u3002");
+      if (activeProject() !== project4) throw modelError("PROJECT_CHANGED", "\u7F16\u8F91\u671F\u95F4\u5207\u6362\u4E86\u5DE5\u7A0B\u3002");
       entry = undo.finishEdit(label, afterAspects(aspects, scope));
       if (!entry) throw modelError("UNDO_COMMIT_FAILED", "Blockbench \u6CA1\u6709\u751F\u6210\u64A4\u9500\u8BB0\u5F55\u3002");
       if (undo.current_selection_save === selection2) delete undo.current_selection_save;
@@ -4543,7 +4566,7 @@
       selection2 ??= undo.current_selection_save;
       if (!before) throw error;
       try {
-        if (activeProject() !== project3) throw modelError("PROJECT_CHANGED", "\u56DE\u6EDA\u65F6\u6D3B\u52A8\u5DE5\u7A0B\u5DF2\u53D8\u66F4\u3002");
+        if (activeProject() !== project4) throw modelError("PROJECT_CHANGED", "\u56DE\u6EDA\u65F6\u6D3B\u52A8\u5DE5\u7A0B\u5DF2\u53D8\u66F4\u3002");
         const reference = new before.constructor(afterAspects(aspects, scope));
         undo.loadSave(before, reference);
         selection2?.load();
@@ -4552,8 +4575,8 @@
         else delete undo.current_selection_save;
         undo.history.splice(0, undo.history.length, ...oldHistory);
         undo.index = oldIndex;
-        project3.saved = saved;
-        revisions.set(project3, state.revision);
+        project4.saved = saved;
+        revisions.set(project4, state.revision);
         Blockbench.dispatchEvent("ysm_model_cancelled", { operation: options.operation, undoLabel: label, code: error.code });
       } catch (rollbackError) {
         throw modelError("ROLLBACK_FAILED", "\u7F16\u8F91\u5931\u8D25\uFF0CBlockbench \u56DE\u6EDA\u4E5F\u672A\u5B8C\u6210\u3002", {
@@ -4676,10 +4699,10 @@
     }
     const img = texture.img;
     if (img?.naturalWidth !== width || img.naturalHeight !== imageHeight || img.complete === false) return null;
-    const context = makeCanvas(width, imageHeight).getContext("2d");
-    if (!context) return null;
-    context.drawImage(img, 0, 0);
-    return context.getImageData(0, 0, width, imageHeight);
+    const context2 = makeCanvas(width, imageHeight).getContext("2d");
+    if (!context2) return null;
+    context2.drawImage(img, 0, 0);
+    return context2.getImageData(0, 0, width, imageHeight);
   }
   function createUvReader({ classifyTransparency = false } = {}) {
     const metricsByTexture = /* @__PURE__ */ new Map();
@@ -4904,22 +4927,22 @@
     }
     const data = bitmap?.data;
     for (let y = 0; y <= height; y++) {
-      let active2 = 0, total = 0;
+      let active3 = 0, total = 0;
       const row = y * stride;
       for (let x = 0; x <= width; x++) {
         const index = row + x;
         columns[x] += sums[index];
         sums[index] = y ? sums[index - stride] + lastRow[x] : 0;
         lastRow[x] = total;
-        active2 += columns[x];
+        active3 += columns[x];
         if (x === width || y === height) continue;
         let painted = false;
-        if (!active2 && data && x < metrics.width && y < metrics.height) {
+        if (!active3 && data && x < metrics.width && y < metrics.height) {
           for (let frame = 0; frame < metrics.frames && !painted; frame++) {
             painted = Boolean(data[((y + frame * metrics.height) * metrics.width + x) * 4 + 3]);
           }
         }
-        if (active2 || painted) total++;
+        if (active3 || painted) total++;
       }
     }
     return (left, top, right, bottom) => {
@@ -5024,11 +5047,11 @@
   function failure(code, error, metrics, details = {}) {
     return { ok: false, code, error, ...metrics ? { textureId: metrics.texture.uuid, atlasSize: [metrics.width, metrics.height] } : {}, ...details };
   }
-  function copyPlacementPixels(context, { rect, request }) {
+  function copyPlacementPixels(context2, { rect, request }) {
     const { source, sourceBitmap } = request;
     const [left, top, right, bottom] = source.rect;
     const width = rect[2] - rect[0], height = rect[3] - rect[1];
-    const pixels = context.createImageData(width, height);
+    const pixels = context2.createImageData(width, height);
     for (let y = 0; y < height; y++) {
       const v = Math.floor(top + (y + 0.5) * (bottom - top) / height);
       for (let x = 0; x < width; x++) {
@@ -5038,7 +5061,7 @@
         for (let channel = 0; channel < 4; channel++) pixels.data[to + channel] = sourceBitmap.data[from + channel];
       }
     }
-    context.putImageData(pixels, rect[0], rect[1]);
+    context2.putImageData(pixels, rect[0], rect[1]);
   }
   function samePixel(a, i, b, j) {
     return a[i] === b[j] && a[i + 1] === b[j + 1] && a[i + 2] === b[j + 2] && a[i + 3] === b[j + 3];
@@ -5065,11 +5088,11 @@
   function stageBitmap(layout, copyPixels) {
     if (!copyPixels && !layout.grown) return null;
     const canvas = makeCanvas(layout.width, layout.height);
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("\u65E0\u6CD5\u521B\u5EFA\u8D34\u56FE\u7F16\u8F91\u753B\u5E03\u3002");
-    context.putImageData(layout.bitmap, 0, 0);
-    if (copyPixels) layout.placements.forEach((placement) => copyPlacementPixels(context, placement));
-    const pixelDiff = verifyStagedPixels(layout, context.getImageData(0, 0, layout.width, layout.height), copyPixels);
+    const context2 = canvas.getContext("2d");
+    if (!context2) throw new Error("\u65E0\u6CD5\u521B\u5EFA\u8D34\u56FE\u7F16\u8F91\u753B\u5E03\u3002");
+    context2.putImageData(layout.bitmap, 0, 0);
+    if (copyPixels) layout.placements.forEach((placement) => copyPlacementPixels(context2, placement));
+    const pixelDiff = verifyStagedPixels(layout, context2.getImageData(0, 0, layout.width, layout.height), copyPixels);
     const source = canvas.toDataURL("image/png");
     if (!source.startsWith("data:image/png;base64,")) throw new Error("\u65E0\u6CD5\u5BFC\u51FA\u66F4\u65B0\u540E\u7684 PNG\u3002");
     return { canvas, source, layout, pixelDiff };
@@ -5177,8 +5200,8 @@
     const groups = /* @__PURE__ */ new Map();
     const writes = [];
     const state = checkProject(args);
-    const project3 = Project;
-    const previousPlan = appliedPlans.get(project3);
+    const project4 = Project;
+    const previousPlan = appliedPlans.get(project4);
     const referenceCubes = [.../* @__PURE__ */ new Set([...args.referenceCubes ?? [], ...specs.map((spec) => spec.referenceCube).filter(Boolean)])];
     for (const cube of referenceCubes) {
       sources.set(cube, cubeFaceRecords([cube], reader, layout === "independent" || Boolean(uvPolicy)));
@@ -5351,16 +5374,16 @@
       uv_mode,
       preview: preview2,
       apply(tx) {
-        if (Project !== project3) throw modelError("PROJECT_CHANGED", "UV \u89C4\u5212\u540E\u5207\u6362\u4E86\u5F53\u524D\u5DE5\u7A0B\u3002");
+        if (Project !== project4) throw modelError("PROJECT_CHANGED", "UV \u89C4\u5212\u540E\u5207\u6362\u4E86\u5F53\u524D\u5DE5\u7A0B\u3002");
         checkProject({ projectId: state.projectId, expectedRevision: state.revision });
-        const active2 = new Set(projectCubes());
-        if (writes.some((write) => !active2.has(write.cube))) throw modelError("UV_TARGET_NOT_INITIALIZED", "\u5199\u5165 UV \u524D\u5FC5\u987B\u5148\u5728\u4E8B\u52A1\u4E2D\u521D\u59CB\u5316\u76EE\u6807\u65B9\u5757\u3002");
+        const active3 = new Set(projectCubes());
+        if (writes.some((write) => !active3.has(write.cube))) throw modelError("UV_TARGET_NOT_INITIALIZED", "\u5199\u5165 UV \u524D\u5FC5\u987B\u5148\u5728\u4E8B\u52A1\u4E2D\u521D\u59CB\u5316\u76EE\u6807\u65B9\u5757\u3002");
         const changedAtlas = writes.some((write) => {
           const fixed = forcedTexture(write.cube);
           return fixed && fixed !== write.texture;
         });
         if (changedAtlas) throw modelError("UV_PLAN_CONFLICT", "\u76EE\u6807\u65B9\u5757\u7684\u7236\u9AA8\u9ABC\u4F7F\u7528\u53E6\u4E00\u5F20\u8D34\u56FE\uFF0C\u8BF7\u6307\u5B9A\u76EE\u6807\u7236\u9AA8\u9ABC\u540E\u91CD\u65B0\u89C4\u5212\u3002");
-        if (previousPlan !== appliedPlans.get(project3)) {
+        if (previousPlan !== appliedPlans.get(project4)) {
           const next = prepareFaceUvInheritance(args);
           if (!next.ok) throw modelError(next.code, next.error, next);
           if (next.uv_mode && !uv_mode || next.textures.some((texture) => !textures.includes(texture))) {
@@ -5393,7 +5416,7 @@
         if (bitmapUpdates.some((update2) => update2.layout.grown)) globalThis.Canvas?.updateAllUVs?.();
         globalThis.Canvas?.updatePixelGrid?.();
         globalThis.UVEditor?.loadData?.();
-        appliedPlans.set(project3, {});
+        appliedPlans.set(project4, {});
         return { ...preview2, applied: true };
       }
     };
@@ -5488,7 +5511,7 @@
     const cubes = targetQuery(args);
     const records = cubeFaceRecords(cubes, reader);
     const baseline = densityReference(records, args.excludeDecorations);
-    const limit = args.limit ?? 50;
+    const limit2 = args.limit ?? 50;
     const offset = args.offset ?? 0;
     const tolerance = args.densityTolerance ?? 2;
     const groups = /* @__PURE__ */ new Map();
@@ -5516,29 +5539,29 @@
       density: reportDensity(baseline, args),
       samples,
       minimumPhysicalPixels: 1,
-      ...args.groupByBone !== false ? { byBone: [...groups.values()].slice(offset, offset + limit).map((group) => ({
+      ...args.groupByBone !== false ? { byBone: [...groups.values()].slice(offset, offset + limit2).map((group) => ({
         boneId: group.id,
         name: group.name,
         faces: group.records.length,
         ...reportDensity(densityReference(group.records, args.excludeDecorations), args)
       })), totalBones: groups.size } : {},
-      highDensityRegions: highDensity.slice(offset, offset + limit).map(region),
+      highDensityRegions: highDensity.slice(offset, offset + limit2).map(region),
       totalHighDensityRegions: highDensity.length,
-      suspectedMixedDensity: mixedDensity.slice(offset, offset + limit).map(region),
+      suspectedMixedDensity: mixedDensity.slice(offset, offset + limit2).map(region),
       totalSuspectedMixedDensity: mixedDensity.length,
-      sharedUV: shared.slice(offset, offset + limit).map(sharedReport),
+      sharedUV: shared.slice(offset, offset + limit2).map(sharedReport),
       totalSharedUV: shared.length,
-      ...args.includeFaces ? { faces: records.slice(offset, offset + limit).map((record) => describeFace(record, args)) } : {}
+      ...args.includeFaces ? { faces: records.slice(offset, offset + limit2).map((record) => describeFace(record, args)) } : {}
     };
   }
-  function rankedCounts(values, limit) {
+  function rankedCounts(values, limit2) {
     const counts = /* @__PURE__ */ new Map();
     for (const value of values) {
       const key = JSON.stringify(value);
       if (!counts.has(key)) counts.set(key, { value, count: 0 });
       counts.get(key).count++;
     }
-    return [...counts.values()].sort((a, b) => b.count - a.count || (typeof a.value === "number" && typeof b.value === "number" ? a.value - b.value : JSON.stringify(a.value).localeCompare(JSON.stringify(b.value)))).slice(0, limit);
+    return [...counts.values()].sort((a, b) => b.count - a.count || (typeof a.value === "number" && typeof b.value === "number" ? a.value - b.value : JSON.stringify(a.value).localeCompare(JSON.stringify(b.value)))).slice(0, limit2);
   }
   function atlasSpacing(groups) {
     const nearest = /* @__PURE__ */ new Map();
@@ -5572,7 +5595,7 @@
       return divisor;
     }, 0) || null;
   }
-  function sampledColors(atlases, reader, limit) {
+  function sampledColors(atlases, reader, limit2) {
     const buckets = /* @__PURE__ */ new Map();
     let pixels = 0;
     for (const [texture, groups] of atlases) {
@@ -5606,7 +5629,7 @@
         }
       }
     }
-    const colors = [...buckets.values()].sort((a, b) => b[3] - a[3]).slice(0, limit).map(([r, g, b, count]) => {
+    const colors = [...buckets.values()].sort((a, b) => b[3] - a[3]).slice(0, limit2).map(([r, g, b, count]) => {
       const rgb = [r, g, b].map((value) => Math.round(value / count));
       return { rgb, luminance: Number(((rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722) / 255).toFixed(3)), count };
     });
@@ -5649,7 +5672,7 @@
   }
   function analyzeUvStyle(args = {}) {
     const state = checkProject(args);
-    const { limit = 20, offset = 0, excludeDecorations = true } = args;
+    const { limit: limit2 = 20, offset = 0, excludeDecorations = true } = args;
     const cubes = resolveCubes(args.targets, { includeChildren: args.includeChildren !== false, all: !args.targets?.length });
     if (!cubes.length) return failure("NO_UV_TARGETS", "\u6CA1\u6709\u627E\u5230\u53EF\u91C7\u6837\u7684\u65B9\u5757\u3002");
     const reader = createUvReader({ classifyTransparency: true });
@@ -5712,12 +5735,12 @@
         observedGridPixels: [alignedGrid(groups, 0), alignedGrid(groups, 1)],
         pixelAlignedRegions: groups.filter(({ rect }) => rect.every(Number.isInteger)).length,
         regions: groups.length,
-        spacing: rankedCounts(observedSpacing, limit)
+        spacing: rankedCounts(observedSpacing, limit2)
       });
     }
     const independentCount = regions.filter((group) => group.entries.length === 1 && !overlapping.has(group)).length;
     const decorations = valid.filter((record) => record.decoration || ["pattern_overlay", "trim", "hair_tip", "eye_highlight"].includes(styleRole(record, excludeDecorations)));
-    const spacing = rankedCounts(gaps, limit);
+    const spacing = rankedCounts(gaps, limit2);
     const roleDensities = Object.fromEntries(STYLE_ROLES.filter((role) => roles.has(role)).map((role) => [role, roleStatistics(roles.get(role))]));
     const densityRatiosForBody = uniqueDensityRecords((roles.get("body") ?? []).filter((record) => record.sample?.kind === "pattern")).flatMap((record) => densityRatios(record, body)).filter(positive);
     const agreement = densityRatiosForBody.length ? densityRatiosForBody.filter((ratio) => ratio >= 2 / 3 && ratio <= 1.5).length / densityRatiosForBody.length : 0;
@@ -5742,8 +5765,8 @@
       role,
       faces: rows.length,
       density: roleDensities[role],
-      commonPixelSizes: rankedCounts(rows.map((record) => [snap(record.rect[2] - record.rect[0]), snap(record.rect[3] - record.rect[1])]), limit),
-      sampleKinds: rankedCounts(rows.map((record) => record.sample?.kind ?? "unknown"), limit),
+      commonPixelSizes: rankedCounts(rows.map((record) => [snap(record.rect[2] - record.rect[0]), snap(record.rect[3] - record.rect[1])]), limit2),
+      sampleKinds: rankedCounts(rows.map((record) => record.sample?.kind ?? "unknown"), limit2),
       highDensityFaces: rows.filter((record) => record.sample?.kind === "pattern" && densityRatios(record, body).some((ratio) => ratio > 1.5)).length
     }));
     return {
@@ -5755,14 +5778,14 @@
       totalFaces: records.length,
       samples,
       mainDensity: reportDensity(body, args),
-      byBone: [...bones].slice(offset, offset + limit).map(([bone, rows]) => ({
+      byBone: [...bones].slice(offset, offset + limit2).map(([bone, rows]) => ({
         boneId: bone?.uuid ?? null,
         name: bone?.name ?? null,
         faces: rows.length,
         ...reportDensity(bodyDensity(rows, excludeDecorations), args)
       })),
       totalBones: bones.size,
-      commonUVSizes: rankedCounts(valid.map((record) => [snap(Math.abs(record.uv[0] - record.uv[2])), snap(Math.abs(record.uv[1] - record.uv[3]))]), limit),
+      commonUVSizes: rankedCounts(valid.map((record) => [snap(Math.abs(record.uv[0] - record.uv[2])), snap(Math.abs(record.uv[1] - record.uv[3]))]), limit2),
       assignments: {
         validFaces: validCount,
         boxFaces: boxCount,
@@ -5772,12 +5795,12 @@
         independentRatio: validCount ? independentCount / validCount : null,
         mirrorRatio: validCount ? mirroredCount / validCount : null
       },
-      decorations: { faces: decorations.length, sampleKinds: rankedCounts(decorations.map((record) => record.sample?.kind ?? "unknown"), limit) },
-      solidRegions: solid.slice(offset, offset + limit).map((group) => ({ ...sharedReport(group), rgba: group.entries[0].sample.color ?? null })),
+      decorations: { faces: decorations.length, sampleKinds: rankedCounts(decorations.map((record) => record.sample?.kind ?? "unknown"), limit2) },
+      solidRegions: solid.slice(offset, offset + limit2).map((group) => ({ ...sharedReport(group), rgba: group.entries[0].sample.color ?? null })),
       totalSolidRegions: solid.length,
-      sharedUV: shared.slice(offset, offset + limit).map(sharedReport),
+      sharedUV: shared.slice(offset, offset + limit2).map(sharedReport),
       totalSharedUV: shared.length,
-      palette: sampledColors(atlases, reader, limit),
+      palette: sampledColors(atlases, reader, limit2),
       byRole: typeSummary,
       spacing
     };
@@ -5825,12 +5848,12 @@
     const densityTolerance = args.densityTolerance ?? 2;
     const stretchTolerance = args.stretchTolerance ?? 2;
     const padding = args.padding ?? 1;
-    const limit = args.limit ?? 50, offset = args.offset ?? 0;
+    const limit2 = args.limit ?? 50, offset = args.offset ?? 0;
     const issues = [], counts = {};
     let totalIssues = 0, intentionalShares = 0;
     const add2 = (code, details) => {
       counts[code] = (counts[code] ?? 0) + 1;
-      if (totalIssues >= offset && issues.length < limit) issues.push({ code, ...details });
+      if (totalIssues >= offset && issues.length < limit2) issues.push({ code, ...details });
       totalIssues++;
     };
     for (const record of local) {
@@ -5898,7 +5921,7 @@
       totalIssues,
       counts,
       offset,
-      limit,
+      limit: limit2,
       issues
     };
   }
@@ -6253,9 +6276,9 @@
       const uv = face.uv.slice();
       uv[move] = uv[keep] + (uv[move] - uv[keep]) * ratio;
       const texture = face.getTexture?.();
-      const project3 = globalThis.Project;
-      const limit = rectAxis === 0 ? project3?.getUVWidth?.(texture) ?? project3?.texture_width : project3?.getUVHeight?.(texture) ?? project3?.texture_height;
-      if (limit && (uv[move] < -EPS || uv[move] > limit + EPS)) {
+      const project4 = globalThis.Project;
+      const limit2 = rectAxis === 0 ? project4?.getUVWidth?.(texture) ?? project4?.texture_width : project4?.getUVHeight?.(texture) ?? project4?.texture_height;
+      if (limit2 && (uv[move] < -EPS || uv[move] > limit2 + EPS)) {
         fail("UV_OUT_OF_BOUNDS", `\u4FDD\u6301\u50CF\u7D20\u5BC6\u5EA6\u4F1A\u8BA9 ${key} \u9762\u7684 UV \u8D85\u51FA\u7EB9\u7406\u8303\u56F4\u3002`);
       }
       next[key] = uv;
@@ -6526,13 +6549,13 @@
   function trimEdges(cubes, args) {
     const selections = [];
     const unique2 = /* @__PURE__ */ new Set();
-    const views = /* @__PURE__ */ new Map();
+    const views2 = /* @__PURE__ */ new Map();
     function collect(cube, selector, faceId2) {
-      if (!views.has(cube)) {
+      if (!views2.has(cube)) {
         const geometry3 = geometryFor(cube);
-        views.set(cube, { geometry: geometry3, frame: frameFor(geometry3, cube.parent) });
+        views2.set(cube, { geometry: geometry3, frame: frameFor(geometry3, cube.parent) });
       }
-      const { geometry: geometry2, frame } = views.get(cube);
+      const { geometry: geometry2, frame } = views2.get(cube);
       const onFace = faceId2 && findFeature(geometry2.faces, faceId2, "\u9762");
       const edges = selector !== void 0 ? [edgeFor(geometry2, selector)] : geometry2.edges.filter((edge) => edge.vertices.every((index) => onFace.vertices.includes(index)));
       for (const edge of edges) {
@@ -6661,12 +6684,12 @@
     if (token !== name2) return token;
     return name2.replace(/(?<=[a-z\d])(Left|Right)$|(?:LEFT|RIGHT)$/, swap);
   }
-  function mirrorParent(parent, mapping, axis) {
+  function mirrorParent(parent, mapping2, axis) {
     if (!(parent instanceof Group)) return "root";
-    const explicit = [parent.uuid, parent.name].find((key) => mapping && Object.hasOwn(mapping, key));
-    if (explicit !== void 0) return groupParent(mapping[explicit]);
+    const explicit = [parent.uuid, parent.name].find((key) => mapping2 && Object.hasOwn(mapping2, key));
+    if (explicit !== void 0) return groupParent(mapping2[explicit]);
     if (axis !== 0) return parent;
-    const destination = mirrorParent(parent.parent, mapping, axis);
+    const destination = mirrorParent(parent.parent, mapping2, axis);
     const name2 = mirroredName(parent.name);
     if (name2 === parent.name && destination === root(parent.parent)) return parent;
     const matches2 = Group.all.filter((group) => root(group.parent) === destination && group.name.toLowerCase() === name2.toLowerCase());
@@ -6886,10 +6909,10 @@
     const edge = z.union([number.int().min(0).max(11), z.string().regex(/^e(?:[0-9]|1[01])$/), z.tuple([vertex, vertex])]);
     const face = z.enum(FACES);
     const material = z.object({ texture: z.string().optional(), color: number.int().nonnegative().optional() });
-    const project3 = projectParameters(z);
+    const project4 = projectParameters(z);
     const source = { source: z.string().optional(), id: z.string().optional() };
     const targetSet = { targets: z.array(z.string()).min(1).optional(), includeChildren: z.boolean().optional() };
-    const finish = {
+    const finish2 = {
       texture: z.string().optional(),
       color: number.int().nonnegative().optional(),
       shade: z.boolean().optional(),
@@ -6920,7 +6943,7 @@
       overlap: nonnegative.optional(),
       maxOverlap: nonnegative.optional(),
       lockVertex: z.boolean().optional().describe("\u542F\u7528\u65F6\u4E25\u683C\u9501\u5B9A\u5B9E\u9645\u5171\u7528\u9876\u70B9\uFF0C\u8981\u6C42\u96F6\u8F74\u5411\u91CD\u53E0\u3002"),
-      ...finish,
+      ...finish2,
       ...uv
     };
     const trim = {
@@ -6928,7 +6951,7 @@
       thickness: positive2.optional(),
       offset: number.optional(),
       suffix: z.string().optional(),
-      ...finish,
+      ...finish2,
       ...uv
     };
     const adjustment = {
@@ -6938,7 +6961,7 @@
       length: nonnegative.optional(),
       normal: z.union([face, vector2]).optional(),
       offset: number.optional(),
-      ...finish,
+      ...finish2,
       ...uv
     };
     const layer = {
@@ -6995,7 +7018,7 @@
     };
     return Object.entries(schemas2).map(([name2, schema]) => {
       const [label, description] = descriptions[name2];
-      const parameters = z.object({ ...project3, ...schema });
+      const parameters = z.object({ ...project4, ...schema });
       return { name: name2, description, parameters, execute(args = {}) {
         const input = parameters.parse(args);
         checkProject({ ...input, modes: ["edit"] });
@@ -7228,25 +7251,25 @@
       if (a === b) return a;
       const start = edits.length;
       if (Array.isArray(a) && Array.isArray(b)) {
-        let compare = function(i, j) {
+        let compare2 = function(i, j) {
           path.push(i);
           next[j] = visit(a[i], b[j]);
           path.pop();
         };
         const next = b.slice();
         if (a.length === b.length) {
-          for (let i = 0; i < a.length; i++) compare(i, i);
+          for (let i = 0; i < a.length; i++) compare2(i, i);
         } else {
           let prefix = 0;
           let suffix = 0;
           const shortest = Math.min(a.length, b.length);
           while (prefix < shortest && sameItem(a[prefix], b[prefix])) {
-            compare(prefix, prefix);
+            compare2(prefix, prefix);
             prefix++;
           }
           while (prefix + suffix < shortest && sameItem(a.at(-1 - suffix), b.at(-1 - suffix))) {
             suffix++;
-            compare(a.length - suffix, b.length - suffix);
+            compare2(a.length - suffix, b.length - suffix);
           }
           edits.push({
             op: "splice",
@@ -7275,8 +7298,8 @@
     return { model: visit(before, after), edits };
   }
   function applyModelEdits(model, edits) {
-    const invalid = () => new Error("\u5F55\u5236\u589E\u91CF\u5305\u542B\u65E0\u6548\u7684\u6A21\u578B\u8DEF\u5F84\u6216\u64CD\u4F5C\u3002");
-    if (!Array.isArray(edits) || !isObject(model)) throw invalid();
+    const invalid2 = () => new Error("\u5F55\u5236\u589E\u91CF\u5305\u542B\u65E0\u6548\u7684\u6A21\u578B\u8DEF\u5F84\u6216\u64CD\u4F5C\u3002");
+    if (!Array.isArray(edits) || !isObject(model)) throw invalid2();
     if (!edits.length) return model;
     const copies = /* @__PURE__ */ new WeakSet();
     function copy(target) {
@@ -7287,26 +7310,26 @@
     }
     const result = copy(model);
     for (const { op, path, value, start, remove, items } of edits) {
-      if (!Array.isArray(path) || !path.length) throw invalid();
-      const limit = op === "splice" ? path.length : path.length - 1;
+      if (!Array.isArray(path) || !path.length) throw invalid2();
+      const limit2 = op === "splice" ? path.length : path.length - 1;
       let target = result;
-      for (let i = 0; i < limit; i++) {
+      for (let i = 0; i < limit2; i++) {
         const part = path[i];
-        if (!owns(target, part) || !isObject(target[part])) throw invalid();
+        if (!owns(target, part) || !isObject(target[part])) throw invalid2();
         const child = copy(target[part]);
         set(target, part, child);
         target = child;
       }
       if (op === "splice") {
-        if (!Array.isArray(target) || !Number.isSafeInteger(start) || start < 0 || start > target.length || !Number.isSafeInteger(remove) || remove < 0 || start + remove > target.length || !Array.isArray(items)) throw invalid();
+        if (!Array.isArray(target) || !Number.isSafeInteger(start) || start < 0 || start > target.length || !Number.isSafeInteger(remove) || remove < 0 || start + remove > target.length || !Array.isArray(items)) throw invalid2();
         target.splice(start, remove, ...items);
         continue;
       }
       const key = path.at(-1);
-      if (Array.isArray(target) && (!Number.isSafeInteger(key) || key < 0 || key >= target.length)) throw invalid();
+      if (Array.isArray(target) && (!Number.isSafeInteger(key) || key < 0 || key >= target.length)) throw invalid2();
       if (op === "set" && value !== void 0) set(target, key, value);
       else if (op === "remove" && !Array.isArray(target) && owns(target, key)) delete target[key];
-      else throw invalid();
+      else throw invalid2();
     }
     return result;
   }
@@ -7622,16 +7645,16 @@
     }
     return model;
   }
-  function snapshot(active2) {
-    const previous = active2.current;
+  function snapshot(active3) {
+    const previous = active3.current;
     const compiled = compileModel();
     const { model, edits } = previous ? modelEdits(previous.model, compiled) : { model: compiled, edits: [] };
     const nodes = /* @__PURE__ */ Object.create(null);
     const scene = project().model_3d;
     scene?.updateWorldMatrix?.(true, false);
-    const context = stateContext();
+    const context2 = stateContext();
     const sceneState = [
-      context.mode,
+      context2.mode,
       globalThis.Modes?.animate,
       globalThis.Modes?.display,
       globalThis.Format?.id,
@@ -7709,24 +7732,24 @@
         }
       };
     }
-    return { model, edits, nodes, context, frames, sceneState };
+    return { model, edits, nodes, context: context2, frames, sceneState };
   }
-  function remember(active2) {
-    const state = snapshot(active2);
-    if (active2.current?.model === state.model) {
-      return { ...state, hash: active2.current.hash, checkpoint: active2.current.checkpoint, depth: active2.current.depth };
+  function remember(active3) {
+    const state = snapshot(active3);
+    if (active3.current?.model === state.model) {
+      return { ...state, hash: active3.current.hash, checkpoint: active3.current.checkpoint, depth: active3.current.depth };
     }
-    const hash = active2.checksum(state.model);
-    let existing = active2.snapshots.get(hash);
+    const hash = active3.checksum(state.model);
+    let existing = active3.snapshots.get(hash);
     if (!existing) {
-      const index = active2.snapshots.size;
-      const base = active2.current;
+      const index = active3.snapshots.size;
+      const base = active3.current;
       const compact = base && index % CHECKPOINT_INTERVAL !== 0 && base.depth < CHECKPOINT_INTERVAL - 1;
       const file = !base ? "initial.bbmodel" : `checkpoints/${index}.${compact ? "json" : "bbmodel"}`;
       const content = compact ? { base: base.checkpoint, edits: state.edits } : state.model;
-      writeLocalFile(localData().path.join(active2.dir, file), JSON.stringify(content));
+      writeLocalFile(localData().path.join(active3.dir, file), JSON.stringify(content));
       existing = { checkpoint: file, depth: compact ? base.depth + 1 : 0 };
-      active2.snapshots.set(hash, existing);
+      active3.snapshots.set(hash, existing);
     }
     return { ...state, hash, ...existing };
   }
@@ -7805,39 +7828,39 @@
     if (!data?.startsWith("data:image/png;base64,")) throw new Error("Blockbench \u672A\u8FD4\u56DE PNG \u89C6\u53E3\u622A\u56FE\u3002");
     return data.slice(data.indexOf(",") + 1);
   }
-  function capture(active2, phase, index, options) {
+  function capture(active3, phase, index, options) {
     const { fs, path } = localData();
-    fs.mkdirSync(path.join(active2.dir, "screenshots"), { recursive: true });
-    const views = options.views ?? ["view"];
+    fs.mkdirSync(path.join(active3.dir, "screenshots"), { recursive: true });
+    const views2 = options.views ?? ["view"];
     const files = {};
-    for (const view of views) {
+    for (const view of views2) {
       try {
         const file = `screenshots/${phase}_${String(index).padStart(4, "0")}_${view}.png`;
-        writeLocalFile(path.join(active2.dir, file), picture(options, view), "base64");
+        writeLocalFile(path.join(active3.dir, file), picture(options, view), "base64");
         files[view] = file;
       } catch (error) {
-        active2.warnings.add(errorText(error));
+        active3.warnings.add(errorText(error));
       }
     }
     return files;
   }
-  function addRow(active2, operation, fields2 = {}) {
-    const row = { id: active2.operations.length + 1, timestampMs: Date.now() - active2.startedAt, operation, ...fields2 };
-    active2.operations.push(row);
+  function addRow(active3, operation, fields2 = {}) {
+    const row = { id: active3.operations.length + 1, timestampMs: Date.now() - active3.startedAt, operation, ...fields2 };
+    active3.operations.push(row);
     return row;
   }
-  function advance(active2, row, state, { type, original } = {}) {
-    const current = active2.path.at(-1)?.after.checkpoint ?? active2.initial.checkpoint;
+  function advance(active3, row, state, { type, original } = {}) {
+    const current = active3.path.at(-1)?.after.checkpoint ?? active3.initial.checkpoint;
     if (current === state.checkpoint) return;
-    if (type === "undo" && original === active2.path.at(-1) && original?.before.checkpoint === state.checkpoint) {
-      active2.path.pop();
+    if (type === "undo" && original === active3.path.at(-1) && original?.before.checkpoint === state.checkpoint) {
+      active3.path.pop();
     } else if (type === "redo" && original?.before.checkpoint === current && original.after.checkpoint === state.checkpoint) {
-      active2.path.push(original);
+      active3.path.push(original);
     } else {
-      active2.path.push(row);
+      active3.path.push(row);
     }
   }
-  function recordReplay(active2, row, before, after, entry) {
+  function recordReplay(active3, row, before, after, entry) {
     row.replay = { before: before.hash, after: after.hash };
     row.semantic = { reason: row.kind === "checkpoint" ? "unrecorded_model_change" : "verified_tool_event_missing" };
     try {
@@ -7845,26 +7868,26 @@
       Object.assign(row.replay, evidence);
       if (!program) return;
       const file = `replay/${row.id}.json`;
-      writeLocalFile(localData().path.join(active2.dir, file), JSON.stringify(program));
+      writeLocalFile(localData().path.join(active3.dir, file), JSON.stringify(program));
       Object.assign(row.replay, { method: "native_delta", file });
     } catch (error) {
       row.replay.reason = "operation_data_write_failed";
-      active2.warnings.add(errorText(error));
+      active3.warnings.add(errorText(error));
     }
   }
-  function checkpoint(active2, state, reason) {
-    if (active2.current.checkpoint !== state.checkpoint) {
-      const row = addRow(active2, "checkpoint", {
+  function checkpoint(active3, state, reason) {
+    if (active3.current.checkpoint !== state.checkpoint) {
+      const row = addRow(active3, "checkpoint", {
         kind: "checkpoint",
         reason,
         source: "snapshot",
         confidence: 1,
-        ...changes(active2.current, state)
+        ...changes(active3.current, state)
       });
-      recordReplay(active2, row, active2.current, state);
-      advance(active2, row, state);
+      recordReplay(active3, row, active3.current, state);
+      advance(active3, row, state);
     }
-    active2.current = state;
+    active3.current = state;
   }
   function inferredOperation(label, diff, before) {
     const direct = OPERATIONS.get(String(label).toLowerCase());
@@ -7893,28 +7916,28 @@
     row.confidence = 1;
     row.semantic = semanticEvidence(row, event, exactEntry);
   }
-  function discardPictures(active2, files) {
+  function discardPictures(active3, files) {
     const { fs, path } = localData();
     for (const file of Object.values(files || {})) {
       try {
-        fs.unlinkSync(path.join(active2.dir, file));
+        fs.unlinkSync(path.join(active3.dir, file));
       } catch (error) {
-        active2.warnings.add(errorText(error));
+        active3.warnings.add(errorText(error));
       }
     }
   }
-  function abandonPending(active2, details) {
-    const pending = active2.pending;
+  function abandonPending(active3, details) {
+    const pending = active3.pending;
     if (!pending && !details) return;
-    active2.pending = void 0;
-    if (!pending && active2.lastCancel && active2.lastCancel.timestampMs >= Date.now() - active2.startedAt - 50) {
-      active2.lastCancel.parameters = clone2(details);
-      active2.lastCancel.source = "custom_event";
-      active2.lastCancel.confidence = 1;
+    active3.pending = void 0;
+    if (!pending && active3.lastCancel && active3.lastCancel.timestampMs >= Date.now() - active3.startedAt - 50) {
+      active3.lastCancel.parameters = clone2(details);
+      active3.lastCancel.source = "custom_event";
+      active3.lastCancel.confidence = 1;
       return;
     }
-    discardPictures(active2, pending?.images);
-    active2.lastCancel = addRow(active2, "cancel", {
+    discardPictures(active3, pending?.images);
+    active3.lastCancel = addRow(active3, "cancel", {
       kind: "history",
       source: details ? "custom_event" : "inferred_from_diff",
       confidence: details ? 1 : 0.75,
@@ -7923,29 +7946,29 @@
     });
   }
   function onInit(event) {
-    const active2 = session;
-    if (active2.pending) abandonPending(active2);
-    const before = remember(active2);
-    checkpoint(active2, before, "\u7F16\u8F91\u5F00\u59CB\u524D\u89C2\u5BDF\u5230\u6A21\u578B\u72B6\u6001\u53D8\u5316\u3002");
-    const index = active2.operations.length + 1;
-    active2.pending = { save: event.save, before, index };
-    if (active2.options.screenshots === "before_after" && active2.editCount % active2.options.every === 0) {
-      active2.pending.images = capture(active2, "before", index, active2.options);
+    const active3 = session;
+    if (active3.pending) abandonPending(active3);
+    const before = remember(active3);
+    checkpoint(active3, before, "\u7F16\u8F91\u5F00\u59CB\u524D\u89C2\u5BDF\u5230\u6A21\u578B\u72B6\u6001\u53D8\u5316\u3002");
+    const index = active3.operations.length + 1;
+    active3.pending = { save: event.save, before, index };
+    if (active3.options.screenshots === "before_after" && active3.editCount % active3.options.every === 0) {
+      active3.pending.images = capture(active3, "before", index, active3.options);
     }
   }
   function onFinish(event) {
-    const active2 = session;
+    const active3 = session;
     const undo = undoSystem();
     const entry = undo?.history?.[undo.index - 1];
     if (entry?.type === "selection") return;
-    const pending = active2.pending;
-    active2.pending = void 0;
-    const before = pending?.before ?? active2.current;
-    const after = remember(active2);
+    const pending = active3.pending;
+    active3.pending = void 0;
+    const before = pending?.before ?? active3.current;
+    const after = remember(active3);
     const diff = changes(before, after);
     const label = event.message ?? entry?.action ?? "";
     const operation = inferredOperation(label, diff, before);
-    const row = addRow(active2, operation, {
+    const row = addRow(active3, operation, {
       kind: "edit",
       undoLabel: label,
       remote: Boolean(event.remote) || void 0,
@@ -7954,25 +7977,25 @@
       boundary: "finished_edit",
       ...diff
     });
-    if (entry && (!pending || entry.before === pending.save)) active2.entries.set(entry, row);
-    recordReplay(active2, row, before, after, !pending || entry?.before === pending.save ? entry : void 0);
+    if (entry && (!pending || entry.before === pending.save)) active3.entries.set(entry, row);
+    recordReplay(active3, row, before, after, !pending || entry?.before === pending.save ? entry : void 0);
     if (pending?.semantic) applySemantic(row, pending.semantic);
-    if (active2.options.screenshots !== "off" && active2.editCount % active2.options.every === 0) {
-      row.screenshots = { before: pending?.images, after: capture(active2, "after", row.id, active2.options) };
+    if (active3.options.screenshots !== "off" && active3.editCount % active3.options.every === 0) {
+      row.screenshots = { before: pending?.images, after: capture(active3, "after", row.id, active3.options) };
     }
-    active2.editCount++;
-    advance(active2, row, after);
-    active2.current = after;
-    active2.recentEdit = row;
+    active3.editCount++;
+    advance(active3, row, after);
+    active3.current = after;
+    active3.recentEdit = row;
     queueMicrotask(() => {
-      if (active2.recentEdit === row) active2.recentEdit = void 0;
+      if (active3.recentEdit === row) active3.recentEdit = void 0;
     });
   }
   function onHistory(type, { entry } = {}) {
-    const active2 = session;
-    const original = entry && active2.entries.get(entry);
+    const active3 = session;
+    const original = entry && active3.entries.get(entry);
     if (entry?.type === "selection") {
-      if (!active2.paused) addRow(active2, type, {
+      if (!active3.paused) addRow(active3, type, {
         kind: "history",
         selectionOnly: true,
         source: "native_event",
@@ -7982,28 +8005,28 @@
       });
       return;
     }
-    if (active2.paused && !original) return;
-    const after = remember(active2);
-    const row = addRow(active2, type, {
+    if (active3.paused && !original) return;
+    const after = remember(active3);
+    const row = addRow(active3, type, {
       kind: "history",
       source: "native_event",
       confidence: 1,
-      duringPause: active2.paused || void 0,
+      duringPause: active3.paused || void 0,
       undoLabel: entry?.action,
       target: original?.id,
-      ...changes(active2.current, after)
+      ...changes(active3.current, after)
     });
     const change = type === "undo" && entry ? { type: entry.type, before: entry.post, post: entry.before } : entry;
-    recordReplay(active2, row, active2.current, after, change);
-    advance(active2, row, after, { type, original });
-    active2.current = after;
+    recordReplay(active3, row, active3.current, after, change);
+    advance(active3, row, after, { type, original });
+    active3.current = after;
   }
   function onSemantic(event) {
-    const active2 = session;
-    if (event?.projectId && event.projectId !== active2.project.uuid) return;
-    const row = event?.entry ? active2.entries.get(event.entry) : active2.recentEdit;
+    const active3 = session;
+    if (event?.projectId && event.projectId !== active3.project.uuid) return;
+    const row = event?.entry ? active3.entries.get(event.entry) : active3.recentEdit;
     if (row && (!event.undoLabel || event.undoLabel === row.undoLabel)) applySemantic(row, event, Boolean(event.entry));
-    else if (!event?.entry && active2.pending) active2.pending.semantic = event;
+    else if (!event?.entry && active3.pending) active3.pending.semantic = event;
   }
   function contextEvent(operation, extra, preview2) {
     if (session.pending) return;
@@ -8087,10 +8110,10 @@
     if (!session || session.closed) throw new Error("\u5F53\u524D\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u5F55\u5236\u3002");
     return session;
   }
-  function requireProject(active2) {
-    if (active2.project !== project()) throw new Error("\u8BF7\u5207\u56DE\u6B63\u5728\u5F55\u5236\u7684\u5DE5\u7A0B\u3002");
+  function requireProject(active3) {
+    if (active3.project !== project()) throw new Error("\u8BF7\u5207\u56DE\u6B63\u5728\u5F55\u5236\u7684\u5DE5\u7A0B\u3002");
     if (undoSystem()?.current_save) throw new Error("\u8BF7\u5148\u5B8C\u6210\u6216\u53D6\u6D88\u5F53\u524D\u7F16\u8F91\u3002");
-    if (active2.pending) abandonPending(active2);
+    if (active3.pending) abandonPending(active3);
   }
   function startRecording({
     title,
@@ -8100,7 +8123,7 @@
     width = 768,
     height = 512,
     every = 1,
-    views = ["view"],
+    views: views2 = ["view"],
     showGizmos = false,
     zoom
   } = {}) {
@@ -8110,7 +8133,7 @@
     if (!current) throw new Error("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u6A21\u578B\u5DE5\u7A0B\u3002");
     if (undoSystem()?.current_save) throw new Error("\u8BF7\u5148\u5B8C\u6210\u6216\u53D6\u6D88\u5F53\u524D\u7F16\u8F91\u3002");
     localData();
-    const active2 = {
+    const active3 = {
       id: makeId(),
       project: current,
       startedAt: Date.now(),
@@ -8120,7 +8143,7 @@
       version: globalThis.Blockbench.version,
       editCount: 0,
       checksum: modelChecksums(),
-      options: { screenshots, width, height, every, views, showGizmos, zoom },
+      options: { screenshots, width, height, every, views: views2, showGizmos, zoom },
       snapshots: /* @__PURE__ */ new Map(),
       warnings: /* @__PURE__ */ new Set(),
       entries: /* @__PURE__ */ new WeakMap(),
@@ -8128,28 +8151,28 @@
       path: []
     };
     const { fs, path } = localData();
-    active2.dir = recordingDir(active2.id);
-    fs.mkdirSync(path.join(active2.dir, "checkpoints"), { recursive: true });
-    fs.mkdirSync(path.join(active2.dir, "replay"));
-    active2.current = active2.initial = remember(active2);
-    session = active2;
-    return { id: active2.id, state: "recording", ...active2.initial.context };
+    active3.dir = recordingDir(active3.id);
+    fs.mkdirSync(path.join(active3.dir, "checkpoints"), { recursive: true });
+    fs.mkdirSync(path.join(active3.dir, "replay"));
+    active3.current = active3.initial = remember(active3);
+    session = active3;
+    return { id: active3.id, state: "recording", ...active3.initial.context };
   }
   function pauseRecording(paused) {
-    const active2 = requireSession();
-    requireProject(active2);
-    if (Boolean(active2.paused) === paused) return { id: active2.id, state: paused ? "paused" : "recording" };
-    if (!paused) checkpoint(active2, remember(active2), "\u5F55\u5236\u6682\u505C\u671F\u95F4\u53D1\u751F\u53D8\u5316\uFF0C\u6062\u590D\u65F6\u8BB0\u5F55\u4E86\u72B6\u6001\u3002");
-    active2.paused = paused;
-    addRow(active2, paused ? "pause" : "resume", { kind: "context", source: "author", confidence: 1 });
-    return { id: active2.id, state: paused ? "paused" : "recording" };
+    const active3 = requireSession();
+    requireProject(active3);
+    if (Boolean(active3.paused) === paused) return { id: active3.id, state: paused ? "paused" : "recording" };
+    if (!paused) checkpoint(active3, remember(active3), "\u5F55\u5236\u6682\u505C\u671F\u95F4\u53D1\u751F\u53D8\u5316\uFF0C\u6062\u590D\u65F6\u8BB0\u5F55\u4E86\u72B6\u6001\u3002");
+    active3.paused = paused;
+    addRow(active3, paused ? "pause" : "resume", { kind: "context", source: "author", confidence: 1 });
+    return { id: active3.id, state: paused ? "paused" : "recording" };
   }
-  function markRecording({ text = "", type = "note", screenshot = false, views, showGizmos, zoom, attachToStep = true } = {}) {
-    const active2 = requireSession();
-    requireProject(active2);
+  function markRecording({ text = "", type = "note", screenshot = false, views: views2, showGizmos, zoom, attachToStep = true } = {}) {
+    const active3 = requireSession();
+    requireProject(active3);
     if (!text.trim() && !screenshot) throw new Error("\u8BF7\u8F93\u5165\u539F\u59CB\u8BF4\u660E\u6216\u622A\u53D6\u4E00\u5F20\u56FE\u3002");
-    const step = attachToStep ? active2.path.at(-1)?.id : void 0;
-    const marker = addRow(active2, "annotation", {
+    const step = attachToStep ? active3.path.at(-1)?.id : void 0;
+    const marker = addRow(active3, "annotation", {
       kind: "annotation",
       source: "author_annotation",
       confidence: 1,
@@ -8158,11 +8181,11 @@
       step,
       context: stateContext()
     });
-    if (screenshot) marker.screenshots = { current: capture(active2, "mark", marker.id, {
-      ...active2.options,
-      views: views ?? active2.options.views,
-      showGizmos: showGizmos ?? active2.options.showGizmos,
-      zoom: zoom ?? active2.options.zoom
+    if (screenshot) marker.screenshots = { current: capture(active3, "mark", marker.id, {
+      ...active3.options,
+      views: views2 ?? active3.options.views,
+      showGizmos: showGizmos ?? active3.options.showGizmos,
+      zoom: zoom ?? active3.options.zoom
     }) };
     return marker;
   }
@@ -8174,7 +8197,7 @@
     }, nodes: state.nodes };
   }
   function imagesFor(screenshots) {
-    return Object.values(screenshots || {}).flatMap((views) => Object.values(views || {}));
+    return Object.values(screenshots || {}).flatMap((views2) => Object.values(views2 || {}));
   }
   function markdown(manifest, steps, annotations) {
     const quote = (text) => text.split(/\r?\n/).map((line) => `    ${line}`).join("\n");
@@ -8231,49 +8254,49 @@
     lines.push("## \u53EF\u590D\u73B0\u64CD\u4F5C\u6570\u636E", "", "[\u6700\u7EC8\u6709\u6548\u6B65\u9AA4](steps.json) \xB7 [\u5B8C\u6574\u64CD\u4F5C\u5386\u53F2](operations.jsonl) \xB7 [\u539F\u59CB\u6559\u5B66\u6807\u8BB0](annotations.json)", "");
     return lines.join("\n");
   }
-  function finishSession(active2) {
-    if (active2.closed) return;
-    if (project() === active2.project && !undoSystem()?.current_save) {
-      if (active2.pending) abandonPending(active2);
-      checkpoint(active2, remember(active2), "\u7ED3\u675F\u5F55\u5236\u65F6\u89C2\u5BDF\u5230\u6A21\u578B\u72B6\u6001\u53D8\u5316\u3002");
-    } else if (active2.pending) {
-      discardPictures(active2, active2.pending.images);
-      active2.pending = void 0;
-      active2.warnings.add("\u6700\u540E\u4E00\u4E2A\u672A\u5B8C\u6210\u7684\u4E8B\u52A1\u672A\u8FDB\u5165\u5F55\u5236\uFF0C\u6700\u7EC8\u6A21\u578B\u4E3A\u6700\u8FD1\u4E00\u6B21\u8BB0\u5F55\u7684\u68C0\u67E5\u70B9\u3002");
-    } else if (project() !== active2.project) {
-      active2.warnings.add("\u5F55\u5236\u5DE5\u7A0B\u672A\u9009\u4E2D\uFF0C\u6700\u7EC8\u6A21\u578B\u53D6\u6700\u8FD1\u4E00\u6B21\u8BB0\u5F55\u7684\u68C0\u67E5\u70B9\u3002");
+  function finishSession(active3) {
+    if (active3.closed) return;
+    if (project() === active3.project && !undoSystem()?.current_save) {
+      if (active3.pending) abandonPending(active3);
+      checkpoint(active3, remember(active3), "\u7ED3\u675F\u5F55\u5236\u65F6\u89C2\u5BDF\u5230\u6A21\u578B\u72B6\u6001\u53D8\u5316\u3002");
+    } else if (active3.pending) {
+      discardPictures(active3, active3.pending.images);
+      active3.pending = void 0;
+      active3.warnings.add("\u6700\u540E\u4E00\u4E2A\u672A\u5B8C\u6210\u7684\u4E8B\u52A1\u672A\u8FDB\u5165\u5F55\u5236\uFF0C\u6700\u7EC8\u6A21\u578B\u4E3A\u6700\u8FD1\u4E00\u6B21\u8BB0\u5F55\u7684\u68C0\u67E5\u70B9\u3002");
+    } else if (project() !== active3.project) {
+      active3.warnings.add("\u5F55\u5236\u5DE5\u7A0B\u672A\u9009\u4E2D\uFF0C\u6700\u7EC8\u6A21\u578B\u53D6\u6700\u8FD1\u4E00\u6B21\u8BB0\u5F55\u7684\u68C0\u67E5\u70B9\u3002");
     }
-    active2.closed = Date.now();
+    active3.closed = Date.now();
   }
   function stopRecording() {
     if (!session) throw new Error("\u5F53\u524D\u6CA1\u6709\u53EF\u4FDD\u5B58\u7684\u5F55\u5236\u3002");
-    const active2 = session;
-    finishSession(active2);
+    const active3 = session;
+    finishSession(active3);
     const { path } = localData();
-    const dir = active2.dir;
-    const steps = active2.path.map((row, index) => ({ ...row, step: index + 1 }));
-    const annotations = active2.operations.filter((row) => row.kind === "annotation");
+    const dir = active3.dir;
+    const steps = active3.path.map((row, index) => ({ ...row, step: index + 1 }));
+    const annotations = active3.operations.filter((row) => row.kind === "annotation");
     const manifest = {
       schemaVersion: VERSION,
-      id: active2.id,
-      title: active2.title,
-      author: active2.author,
-      scenario: active2.scenario,
-      projectId: active2.project.uuid,
-      blockbenchVersion: active2.version,
-      format: active2.initial.model.meta?.model_format,
-      startedAt: new Date(active2.startedAt).toISOString(),
-      finishedAt: new Date(active2.closed).toISOString(),
-      durationMs: active2.closed - active2.startedAt,
+      id: active3.id,
+      title: active3.title,
+      author: active3.author,
+      scenario: active3.scenario,
+      projectId: active3.project.uuid,
+      blockbenchVersion: active3.version,
+      format: active3.initial.model.meta?.model_format,
+      startedAt: new Date(active3.startedAt).toISOString(),
+      finishedAt: new Date(active3.closed).toISOString(),
+      durationMs: active3.closed - active3.startedAt,
       stepCount: steps.length,
-      operationCount: active2.operations.length,
+      operationCount: active3.operations.length,
       annotationCount: annotations.length,
-      initial: { ...initialStructure(active2.initial), checksum: active2.initial.hash },
-      checkpointCount: active2.snapshots.size,
-      warnings: [...active2.warnings]
+      initial: { ...initialStructure(active3.initial), checksum: active3.initial.hash },
+      checkpointCount: active3.snapshots.size,
+      warnings: [...active3.warnings]
     };
-    writeLocalFile(path.join(dir, "final.bbmodel"), JSON.stringify(active2.current.model));
-    writeLocalFile(path.join(dir, "operations.jsonl"), active2.operations.map((row) => JSON.stringify(row)).join("\n") + "\n");
+    writeLocalFile(path.join(dir, "final.bbmodel"), JSON.stringify(active3.current.model));
+    writeLocalFile(path.join(dir, "operations.jsonl"), active3.operations.map((row) => JSON.stringify(row)).join("\n") + "\n");
     writeLocalFile(path.join(dir, "steps.json"), JSON.stringify(steps, null, 2));
     writeLocalFile(path.join(dir, "annotations.json"), JSON.stringify(annotations, null, 2));
     writeLocalFile(path.join(dir, "tutorial.md"), markdown(manifest, steps, annotations));
@@ -8309,7 +8332,7 @@
     if (!/^replay\/[1-9]\d*\.json$/.test(file)) throw new Error("\u5F55\u5236\u64CD\u4F5C\u6570\u636E\u8DEF\u5F84\u65E0\u6548\u3002");
     return JSON.parse(readRecordFile(id, file));
   }
-  function listRecordings({ offset = 0, limit = 30 } = {}) {
+  function listRecordings({ offset = 0, limit: limit2 = 30 } = {}) {
     const { root: root2, fs, path } = localData();
     const dir = path.join(root2, "recordings");
     if (!fs.existsSync(dir)) return { total: 0, recordings: [] };
@@ -8318,9 +8341,9 @@
       const manifest = JSON.parse(readRecordFile(name2, "manifest.json"));
       return [{ ...manifest, initial: manifest.initial.counts }];
     }).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-    return { total: recordings.length, offset, recordings: recordings.slice(offset, offset + limit) };
+    return { total: recordings.length, offset, recordings: recordings.slice(offset, offset + limit2) };
   }
-  function getRecording({ id, step, offset = 0, limit = 30, operations = false, screenshot = false }) {
+  function getRecording({ id, step, offset = 0, limit: limit2 = 30, operations = false, screenshot = false }) {
     const record = readRecording(id, { operations });
     if (step !== void 0) {
       const item = record.steps[step - 1];
@@ -8336,9 +8359,9 @@
     return {
       manifest: { ...manifest, initial: manifest.initial.counts },
       offset,
-      steps: steps.slice(offset, offset + limit),
-      annotations: annotations.slice(offset, offset + limit),
-      operations: record.operations?.slice(offset, offset + limit)
+      steps: steps.slice(offset, offset + limit2),
+      annotations: annotations.slice(offset, offset + limit2),
+      operations: record.operations?.slice(offset, offset + limit2)
     };
   }
   function stopReplayTimer() {
@@ -8545,9 +8568,9 @@
   function recordingTools(z) {
     const id = z.string().min(1);
     const page = { offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() };
-    const views = z.array(z.enum(VIEWS)).min(1).max(7).optional();
+    const views2 = z.array(z.enum(VIEWS)).min(1).max(7).optional();
     const positiveStep = z.number().int().min(1).optional();
-    const tool = (name2, description, schema, execute) => ({ name: `modeling_record_${name2}`, description, parameters: z.object(schema), execute });
+    const tool = (name2, description, schema, execute2) => ({ name: `modeling_record_${name2}`, description, parameters: z.object(schema), execute: execute2 });
     return [
       tool("start", "\u5F00\u59CB\u5F55\u5236\u5F53\u524D\u5DE5\u7A0B\u7684\u5EFA\u6A21\u4E8B\u52A1\uFF0C\u6570\u636E\u5B58\u5165\u672C\u5730\u3002", {
         title: z.string().optional(),
@@ -8557,7 +8580,7 @@
         width: z.number().int().min(64).max(1920).optional(),
         height: z.number().int().min(64).max(1920).optional(),
         every: z.number().int().min(1).max(100).optional(),
-        views,
+        views: views2,
         showGizmos: z.boolean().optional(),
         zoom: z.number().min(1).max(400).optional()
       }, startRecording),
@@ -8567,7 +8590,7 @@
         text: z.string().optional(),
         type: z.enum(Object.keys(MARKS)).optional(),
         screenshot: z.boolean().optional(),
-        views,
+        views: views2,
         showGizmos: z.boolean().optional(),
         zoom: z.number().min(1).max(400).optional(),
         attachToStep: z.boolean().optional()
@@ -8731,14 +8754,14 @@
     });
     panel.node.append(node);
     panel.refresh = () => {
-      const active2 = session;
+      const active3 = session;
       storageControls.hidden = Boolean(storage);
-      status.textContent = active2 ? `${active2.closed ? "\u5F85\u4FDD\u5B58" : active2.paused ? "\u5DF2\u6682\u505C" : "\u5F55\u5236\u4E2D"} \xB7 ${active2.title} \xB7 ${active2.path.length} \u6B65` : "\u5F53\u524D\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u5F55\u5236";
-      start.hidden = Boolean(active2);
-      pause.hidden = !active2 || active2.paused || active2.closed;
-      resume.hidden = !active2?.paused || active2.closed;
-      stop.hidden = !active2;
-      markers.hidden = !active2 || active2.closed;
+      status.textContent = active3 ? `${active3.closed ? "\u5F85\u4FDD\u5B58" : active3.paused ? "\u5DF2\u6682\u505C" : "\u5F55\u5236\u4E2D"} \xB7 ${active3.title} \xB7 ${active3.path.length} \u6B65` : "\u5F53\u524D\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u5F55\u5236";
+      start.hidden = Boolean(active3);
+      pause.hidden = !active3 || active3.paused || active3.closed;
+      resume.hidden = !active3?.paused || active3.closed;
+      stop.hidden = !active3;
+      markers.hidden = !active3 || active3.closed;
       if (replay && replay !== lastReplay && saved.value === replay.id) {
         lastReplay = replay;
         steps.value = String(replay.index);
@@ -8750,7 +8773,7 @@
           ...replay.annotations.map((item) => item.text)
         ].filter(Boolean).join("\n");
       }
-      const rows = active2?.path;
+      const rows = active3?.path;
       const key = rows?.slice(-20).map((row) => `${row.id}:${row.operation}`).join(",");
       if (lastShown !== key) {
         lastShown = key;
@@ -8881,9 +8904,9 @@
       const edge = end.clone().sub(start);
       const cross = edge.clone().cross(point.clone().sub(start)).dot(normal);
       area += start.clone().sub(polygon[0]).cross(end.clone().sub(polygon[0])).dot(normal);
-      const limit = epsilon * edge.length();
-      positive2 ||= cross > limit;
-      negative ||= cross < -limit;
+      const limit2 = epsilon * edge.length();
+      positive2 ||= cross > limit2;
+      negative ||= cross < -limit2;
       if (positive2 && negative) return false;
     }
     return Math.abs(area) > EPS2 * EPS2;
@@ -9015,12 +9038,12 @@
         const start = polygon[j];
         const end = polygon[(j + 1) % polygon.length];
         const begin = orientation2 * cross2(a, b, start);
-        const finish = orientation2 * cross2(a, b, end);
-        if (begin >= 0 !== finish >= 0) {
-          const t = begin / (begin - finish);
+        const finish2 = orientation2 * cross2(a, b, end);
+        if (begin >= 0 !== finish2 >= 0) {
+          const t = begin / (begin - finish2);
           next.push([start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t]);
         }
-        if (finish >= 0) next.push(end);
+        if (finish2 >= 0) next.push(end);
       }
       polygon = next;
     }
@@ -9220,16 +9243,16 @@
     iso_bottom_left: [-1, -1, -1]
   };
   function inspectionViews(names = ["front", "left", "top", "iso_front_left", "iso_bottom_left"]) {
-    const views = names.map((name2) => ({ name: name2, direction: new THREE.Vector3(...viewDirections[name2]).normalize() }));
+    const views2 = names.map((name2) => ({ name: name2, direction: new THREE.Vector3(...viewDirections[name2]).normalize() }));
     const camera = globalThis.Preview?.selected?.camera;
     if (camera?.getWorldDirection) {
-      views.push({
+      views2.push({
         name: "current",
         direction: camera.getWorldDirection(new THREE.Vector3()).negate(),
         position: camera.isPerspectiveCamera ? camera.getWorldPosition(new THREE.Vector3()) : null
       });
     }
-    return views;
+    return views2;
   }
   function faceOpacity(box, face, cache) {
     if (face.enabled === false) return "hidden";
@@ -9278,9 +9301,9 @@
     cache.set(nativeFace, opacity);
     return opacity;
   }
-  function rayHitsBounds(point, direction, bounds, limit) {
+  function rayHitsBounds(point, direction, bounds, limit2) {
     let near = EPS2;
-    let far = limit;
+    let far = limit2;
     for (const axis of xyz) {
       if (Math.abs(direction[axis]) <= EPS2) {
         if (point[axis] < bounds.min[axis] - EPS2 || point[axis] > bounds.max[axis] + EPS2) return false;
@@ -9294,24 +9317,24 @@
     }
     return true;
   }
-  function viewEvidence(point, scene, views, cache, accepts = () => true, exclude = [], toward = null) {
+  function viewEvidence(point, scene, views2, cache, accepts = () => true, exclude = [], toward = null) {
     const visibleViews = [];
     const uncertainViews = [];
-    for (const view of views) {
+    for (const view of views2) {
       const direction = view.position ? view.position.clone().sub(point).normalize() : view.direction;
-      const limit = view.position?.distanceTo(point) ?? Infinity;
+      const limit2 = view.position?.distanceTo(point) ?? Infinity;
       if (toward && Math.abs(direction.dot(toward)) > 0.93) continue;
       const witness = accepts(direction);
       if (!witness) continue;
       let blocked = false;
       let uncertain = witness === "unknown";
       for (const box of scene) {
-        if (exclude.includes(box) || box.cube?.visibility === false || !rayHitsBounds(point, direction, box.bounds, limit)) continue;
+        if (exclude.includes(box) || box.cube?.visibility === false || !rayHitsBounds(point, direction, box.bounds, limit2)) continue;
         for (const face of box.faces) {
           const facing = face.normal.dot(direction);
           if (facing <= EPS2) continue;
           const t = face.normal.dot(face.center.clone().sub(point)) / facing;
-          if (t <= 1e-5 || t >= limit) continue;
+          if (t <= 1e-5 || t >= limit2) continue;
           const opacity = faceOpacity(box, face, cache);
           if (opacity === "hidden") continue;
           const hit = point.clone().addScaledVector(direction, t);
@@ -9326,7 +9349,7 @@
     }
     return { visibleViews, uncertainViews };
   }
-  function visibleEdges(box, scene, views, cache) {
+  function visibleEdges(box, scene, views2, cache) {
     return box.edges.flatMap((edge) => {
       const [p, q] = indices(edge).map((index) => box.vertices[index]);
       if (p.distanceToSquared(q) <= EPS2 * EPS2) return [];
@@ -9335,7 +9358,7 @@
         const states = adjacent.filter((face) => face.normal.dot(direction) > EPS2).map((face) => faceOpacity(box, face, cache));
         return states.includes("opaque") ? "opaque" : states.includes("unknown") ? "unknown" : false;
       };
-      const evidence = [0.2, 0.5, 0.8].map((t) => viewEvidence(mix(p, q, t), scene, views, cache, facing));
+      const evidence = [0.2, 0.5, 0.8].map((t) => viewEvidence(mix(p, q, t), scene, views2, cache, facing));
       const visibleViews = [...new Set(evidence.flatMap((item) => item.visibleViews))];
       const uncertainViews = [...new Set(evidence.flatMap((item) => item.uncertainViews))].filter((view) => !visibleViews.includes(view));
       return visibleViews.length || uncertainViews.length ? [{ edgeId: edge.id, visibleViews, uncertainViews }] : [];
@@ -9364,7 +9387,7 @@
     const { midpoint, ...sample2 } = witness;
     return { ...sample2, a: endA.face.id, b: endB.face.id, samples: samples.map((item) => item.distance) };
   }
-  function exteriorWitness(a, b, threshold, scene, views, cache) {
+  function exteriorWitness(a, b, threshold, scene, views2, cache) {
     let best;
     for (const edge of a.edges) {
       for (const face of b.faces) {
@@ -9387,7 +9410,7 @@
           if (opacity === "opaque" && states.includes("opaque")) return "opaque";
           return states.some((state) => state !== "hidden") ? "unknown" : false;
         };
-        const visibility = viewEvidence(nearPoint, scene, views, cache, accepts);
+        const visibility = viewEvidence(nearPoint, scene, views2, cache, accepts);
         const visibleCount = visibility.visibleViews.length + visibility.uncertainViews.length * 0.4;
         if (!visibleCount) continue;
         const ratio = hit.distanceTo(point) / Math.max(first.distanceTo(second), EPS2);
@@ -9436,7 +9459,7 @@
   }
   function* scanModelGeometry(boxes, kind, options) {
     const { tolerance = EPS2, coplanarTolerance = 0.01, maxGap = 0.5, minFeature = 0.02 } = options;
-    const views = inspectionViews(options.views);
+    const views2 = inspectionViews(options.views);
     const scene = options.scene ?? boxes;
     const cache = /* @__PURE__ */ new Map();
     const issues = [];
@@ -9490,7 +9513,7 @@
           const opacities = [faceOpacity(a, aFace, cache), faceOpacity(b, bFace, cache)];
           if (opacities.includes("hidden") || contact.overlapRatio < 1e-3) continue;
           const direction = (vector2) => aFace.normal.dot(vector2) > 0.1 && (contact.orientation === "opposite" || bFace.normal.dot(vector2) > 0.1) && (opacities.includes("unknown") ? "unknown" : "opaque");
-          const visibility = viewEvidence(contact.point, scene, views, cache, direction, [a, b]);
+          const visibility = viewEvidence(contact.point, scene, views2, cache, direction, [a, b]);
           if (!visibility.visibleViews.length && !visibility.uncertainViews.length) continue;
           count++;
           const confidence = visibility.visibleViews.length ? contact.kind === "coplanar" ? 0.96 : 0.77 : 0.54;
@@ -9513,7 +9536,7 @@
           faceOpacity(b, b.faces.find((face) => face.id === witness.b), cache)
         ];
         if (endStates.includes("hidden")) continue;
-        const visibility = viewEvidence(midpoint, scene, views, cache, () => "opaque", [], direction);
+        const visibility = viewEvidence(midpoint, scene, views2, cache, () => "opaque", [], direction);
         if (!visibility.visibleViews.length && !visibility.uncertainViews.length) continue;
         const distance = pointA.distanceTo(pointB);
         const confidence = visibility.visibleViews.length && !endStates.includes("unknown") ? footprint ? 0.68 + footprint.overlapRatio * 0.17 : 0.57 : 0.44;
@@ -9559,7 +9582,7 @@
         const witnesses = [[a, b], [b, a]].map(([first2, second2]) => ({
           first: first2,
           second: second2,
-          witness: exteriorWitness(first2, second2, minFeature, scene, views, cache)
+          witness: exteriorWitness(first2, second2, minFeature, scene, views2, cache)
         }));
         const match = witnesses.filter((item) => item.witness && (kind !== "silhouette" || item.witness.narrow && item.witness.edgeFraction < 0.65)).sort((x, y) => y.witness.score - x.witness.score)[0];
         if (!match) {
@@ -9611,7 +9634,7 @@
         if (index && index % 32 === 0) yield;
         const size = box.dimensions.toArray();
         if (Math.max(...size) > minFeature * 3) continue;
-        const visibility = viewEvidence(box.center, scene, views, cache, () => true, [box]);
+        const visibility = viewEvidence(box.center, scene, views2, cache, () => true, [box]);
         add2(
           "small_fragment",
           visibility.visibleViews.length ? 0.49 : 0.59,
@@ -9645,10 +9668,10 @@
       port2.postMessage(null);
     });
   }
-  async function runCancellableInspection(scan, signal, project3, revision) {
+  async function runCancellableInspection(scan, signal, project4, revision) {
     function checkState() {
       if (signal.aborted) throw modelError("INSPECTION_CANCELLED", "\u5DF2\u53D6\u6D88\u6A21\u578B\u68C0\u67E5\u3002");
-      if (Project !== project3 || projectState().revision !== revision) {
+      if (Project !== project4 || projectState().revision !== revision) {
         throw modelError("INSPECTION_STALE", "\u68C0\u67E5\u671F\u95F4\u5DE5\u7A0B\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8FD0\u884C\u68C0\u67E5\u3002");
       }
     }
@@ -9673,9 +9696,9 @@
   }
   function diagnosticPreview(data, cubes, args, extra) {
     try {
-      const views = args.views || (data.issues ? ["front", "right", "iso_front_left", "iso_bottom_left"] : void 0);
+      const views2 = args.views || (data.issues ? ["front", "right", "iso_front_left", "iso_bottom_left"] : void 0);
       const preview2 = renderComponent(cubes, {
-        views,
+        views: views2,
         pose: args.pose,
         objectIds: data.issues ? true : void 0,
         contextMode: data.issues ? "normal" : void 0
@@ -9709,19 +9732,19 @@
     const scene = args.includeVisibility ? sceneGeometry(cubes, args) : cubes.map((cube) => geometryFor(cube, args));
     const boxes = scene.slice(0, cubes.length);
     const offset = args.offset ?? 0;
-    const limit = args.limit ?? 15;
+    const limit2 = args.limit ?? 15;
     const totalPairs = boxes.length * (boxes.length - 1) / 2;
     const pairs = [];
     const cache = /* @__PURE__ */ new Map();
-    const views = args.includeVisibility ? inspectionViews(args.views) : [];
+    const views2 = args.includeVisibility ? inspectionViews(args.views) : [];
     const edgeCache = /* @__PURE__ */ new Map();
     const edges = (box) => {
-      if (!edgeCache.has(box)) edgeCache.set(box, visibleEdges(box, scene, views, cache));
+      if (!edgeCache.has(box)) edgeCache.set(box, visibleEdges(box, scene, views2, cache));
       return edgeCache.get(box);
     };
     let index = 0;
-    for (let i = 0; i < boxes.length && pairs.length < limit; i++) {
-      for (let j = i + 1; j < boxes.length && pairs.length < limit; j++) {
+    for (let i = 0; i < boxes.length && pairs.length < limit2; i++) {
+      for (let j = i + 1; j < boxes.length && pairs.length < limit2; j++) {
         if (index++ < offset) continue;
         const a = boxes[i];
         const b = boxes[j];
@@ -9729,7 +9752,7 @@
         if (args.includeVisibility) {
           pair.visibility = { method: "face_sampling_and_scene_rays", edges: { [a.id]: edges(a), [b.id]: edges(b) } };
           const witnesses = pair.intersection?.hasVolume ? [[a, b], [b, a]].flatMap(([first, second]) => {
-            const witness = exteriorWitness(first, second, 0.02, scene, views, cache);
+            const witness = exteriorWitness(first, second, 0.02, scene, views2, cache);
             return witness ? [{
               cube: first.id,
               vertex: witness.vertex,
@@ -9768,40 +9791,40 @@
       box.faces.map((face) => face.enabled)
     ]);
   }
-  function storeInspectionIssues(issues, pose2, includeInflate, boxes) {
+  function storeInspectionIssues(issues, pose4, includeInflate, boxes) {
     if (!issues.length) return issues;
     const { revision } = projectState();
-    let project3 = INSPECTION_ISSUES.get(Project);
-    if (!project3 || project3.revision !== revision) {
-      project3 = { revision, issues: /* @__PURE__ */ new Map() };
-      INSPECTION_ISSUES.set(Project, project3);
+    let project4 = INSPECTION_ISSUES.get(Project);
+    if (!project4 || project4.revision !== revision) {
+      project4 = { revision, issues: /* @__PURE__ */ new Map() };
+      INSPECTION_ISSUES.set(Project, project4);
     }
     const index = new Map(boxes.map((box) => [box.id, box]));
     const signatures2 = /* @__PURE__ */ new Map();
     return issues.map((issue) => {
-      if (project3.issues.size >= MAX_STORED_ISSUES) project3.issues.delete(project3.issues.keys().next().value);
-      const record = { ...issue, issueId: `issue-${THREE.MathUtils.generateUUID()}`, pose: pose2 };
+      if (project4.issues.size >= MAX_STORED_ISSUES) project4.issues.delete(project4.issues.keys().next().value);
+      const record = { ...issue, issueId: `issue-${THREE.MathUtils.generateUUID()}`, pose: pose4 };
       const witnesses = issue.cubeIds.map((id) => {
         if (!signatures2.has(id)) signatures2.set(id, inspectionSignature(index.get(id)));
         return signatures2.get(id);
       });
-      project3.issues.set(record.issueId, { record, witnesses, includeInflate });
+      project4.issues.set(record.issueId, { record, witnesses, includeInflate });
       return record;
     });
   }
   function resolveInspectionIssue(issueId) {
-    const project3 = typeof Project === "undefined" ? null : INSPECTION_ISSUES.get(Project);
-    const issue = project3?.issues.get(issueId);
+    const project4 = typeof Project === "undefined" ? null : INSPECTION_ISSUES.get(Project);
+    const issue = project4?.issues.get(issueId);
     if (!issue) throw modelError("ISSUE_NOT_FOUND", "\u627E\u4E0D\u5230\u5F53\u524D\u5DE5\u7A0B\u7684\u68C0\u67E5\u6761\u76EE\uFF0C\u8BF7\u91CD\u65B0\u8FD0\u884C\u68C0\u67E5\u3002");
     const { record, witnesses, includeInflate } = issue;
-    if (project3.revision !== projectState().revision || record.cubeIds.some((id, index) => {
+    if (project4.revision !== projectState().revision || record.cubeIds.some((id, index) => {
       const cube = Cube.all.find((cube2) => cube2.uuid === id);
       return !cube || inspectionSignature(geometryFor(cube, { pose: record.pose, includeInflate })) !== witnesses[index];
     })) throw modelError("ISSUE_STALE", "\u5DE5\u7A0B\u6216\u68C0\u67E5\u59FF\u6001\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8FD0\u884C\u68C0\u67E5\u53D6\u5F97\u5F53\u524D\u51E0\u4F55\u7684 issueId\u3002");
     return record;
   }
-  function checkTool(kind, args, context) {
-    const { signal } = context || {};
+  function checkTool(kind, args, context2) {
+    const { signal } = context2 || {};
     if (signal?.aborted) throw modelError("INSPECTION_CANCELLED", "\u5DF2\u53D6\u6D88\u6A21\u578B\u68C0\u67E5\u3002");
     const ignored = new Set((args.ignore ?? []).map((id) => resolveNode(id)));
     const isIgnored = (cube) => {
@@ -9812,14 +9835,14 @@
     const scene = sceneGeometry(cubes, args);
     const boxes = scene.slice(0, cubes.length);
     const options = { ...args, scene };
-    const finish = (result) => finishInspection(result, cubes, boxes, args);
-    return signal ? runCancellableInspection(scanModelGeometry(boxes, kind, options), signal, Project, projectState().revision).then(finish) : finish(inspectModelGeometry(boxes, kind, options));
+    const finish2 = (result) => finishInspection(result, cubes, boxes, args);
+    return signal ? runCancellableInspection(scanModelGeometry(boxes, kind, options), signal, Project, projectState().revision).then(finish2) : finish2(inspectModelGeometry(boxes, kind, options));
   }
   function finishInspection(result, cubes, boxes, args) {
     const offset = args.offset ?? 0;
-    const limit = args.limit ?? 40;
+    const limit2 = args.limit ?? 40;
     result.pose = args.pose ?? "viewport";
-    result.issues = storeInspectionIssues(result.issues.slice(offset, offset + limit), result.pose, args.includeInflate, boxes);
+    result.issues = storeInspectionIssues(result.issues.slice(offset, offset + limit2), result.pose, args.includeInflate, boxes);
     result.visibilityMethod = "finite_geometry_rays_and_texture_alpha_evidence";
     result.nextOffset = offset + result.issues.length < result.summary.issues ? offset + result.issues.length : null;
     if (!args.visualize || !cubes.length) return result;
@@ -9873,7 +9896,7 @@
       name: `inspect_${kind}`,
       description,
       parameters: checkParameters,
-      execute: (args, context) => checkTool(kind, args, context)
+      execute: (args, context2) => checkTool(kind, args, context2)
     }))];
   }
 
@@ -9963,9 +9986,9 @@
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) fail2("\u65E0\u6CD5\u53D6\u5F97\u7528\u4E8E PNG \u5408\u6210\u7684\u753B\u5E03\u3002", "PREVIEW_CANVAS_UNAVAILABLE");
-    return context;
+    const context2 = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context2) fail2("\u65E0\u6CD5\u53D6\u5F97\u7528\u4E8E PNG \u5408\u6210\u7684\u753B\u5E03\u3002", "PREVIEW_CANVAS_UNAVAILABLE");
+    return context2;
   }
   function png(canvas) {
     const url = canvas.toDataURL("image/png");
@@ -9984,10 +10007,10 @@
     const height = prior?.height ?? options.height ?? (typeof cell === "number" ? cell : cell?.height) ?? framing?.height ?? 512;
     const requested = options.views || (options.view ? [options.view] : null);
     const defaultViews = options.layout === "single" ? [DEFAULT_VIEWS[0]] : DEFAULT_VIEWS;
-    const views = (framing ? framing.cameras.map((camera) => camera.view) : requested || defaultViews).map(viewName);
-    if (!views.length || views.length > 12 || new Set(views).size !== views.length) fail2("\u8BF7\u6307\u5B9A 1 \u5230 12 \u4E2A\u4E92\u4E0D\u91CD\u590D\u7684\u89C6\u89D2\u3002");
-    if (options.layout === "single" && views.length > 1) fail2("single \u5E03\u5C40\u53EA\u63A5\u53D7\u4E00\u4E2A\u89C6\u89D2\uFF0C\u591A\u89C6\u89D2\u5355\u56FE\u8BF7\u4F7F\u7528 separate\u3002");
-    if (framing && requested && JSON.stringify(requested.map(viewName)) !== JSON.stringify(views)) {
+    const views2 = (framing ? framing.cameras.map((camera) => camera.view) : requested || defaultViews).map(viewName);
+    if (!views2.length || views2.length > 12 || new Set(views2).size !== views2.length) fail2("\u8BF7\u6307\u5B9A 1 \u5230 12 \u4E2A\u4E92\u4E0D\u91CD\u590D\u7684\u89C6\u89D2\u3002");
+    if (options.layout === "single" && views2.length > 1) fail2("single \u5E03\u5C40\u53EA\u63A5\u53D7\u4E00\u4E2A\u89C6\u89D2\uFF0C\u591A\u89C6\u89D2\u5355\u56FE\u8BF7\u4F7F\u7528 separate\u3002");
+    if (framing && requested && JSON.stringify(requested.map(viewName)) !== JSON.stringify(views2)) {
       fail2("\u56FA\u5B9A\u673A\u4F4D\u7684\u89C6\u89D2\u548C\u672C\u6B21 views \u4E0D\u4E00\u81F4\u3002");
     }
     if (framing && options.projection && options.projection !== framing.projection) fail2("\u56FA\u5B9A\u673A\u4F4D\u7684\u6295\u5F71\u548C\u672C\u6B21 projection \u4E0D\u4E00\u81F4\u3002");
@@ -9995,8 +10018,8 @@
     if (![width, height].every((value) => Number.isInteger(value) && value >= 64 && value <= 2048)) {
       fail2("\u5355\u56FE\u5BBD\u9AD8\u987B\u4E3A 64 \u5230 2048 \u4E4B\u95F4\u7684\u6574\u6570\u3002");
     }
-    if (views.length * width * height > MAX_PIXELS) fail2("\u5355\u6B21\u6E32\u67D3\u50CF\u7D20\u8FC7\u591A\uFF0C\u8BF7\u51CF\u5C11\u89C6\u89D2\u6216\u5355\u56FE\u5C3A\u5BF8\u3002");
-    return { ...options, framing, views, width, height, projection: framing?.projection || options.projection || "orthographic" };
+    if (views2.length * width * height > MAX_PIXELS) fail2("\u5355\u6B21\u6E32\u67D3\u50CF\u7D20\u8FC7\u591A\uFF0C\u8BF7\u51CF\u5C11\u89C6\u89D2\u6216\u5355\u56FE\u5C3A\u5BF8\u3002");
+    return { ...options, framing, views: views2, width, height, projection: framing?.projection || options.projection || "orthographic" };
   }
   function visibleInTree(cube) {
     for (let node = cube; node && typeof node === "object"; node = node.parent) {
@@ -10042,7 +10065,7 @@
     };
   }
   function makeEntries(cubes, settings, extra, hasBaseline) {
-    const compare = Boolean(settings.compare || hasBaseline);
+    const compare2 = Boolean(settings.compare || hasBaseline);
     const scope = settings.contextMode || settings.mode;
     const contextMode = scope === "normal" || scope === "all" ? "normal" : scope === "ghost" ? "ghost" : "isolate";
     const targets = [...new Set(cubes)].map((cube) => entryForCube(cube, settings, "target"));
@@ -10059,8 +10082,8 @@
       }
     }
     const neighbors = new Set(neighborCubes.map((cube) => cube.uuid));
-    const context = Cube.all.filter((cube) => !selected.has(cube.uuid) && (neighbors.has(cube.uuid) || contextMode !== "isolate" && visibleInTree(cube))).map((cube) => entryForCube(cube, settings, neighbors.has(cube.uuid) ? "neighbor" : contextMode));
-    const before = [...context, ...targets];
+    const context2 = Cube.all.filter((cube) => !selected.has(cube.uuid) && (neighbors.has(cube.uuid) || contextMode !== "isolate" && visibleInTree(cube))).map((cube) => entryForCube(cube, settings, neighbors.has(cube.uuid) ? "neighbor" : contextMode));
+    const before = [...context2, ...targets];
     const index = new Map(targets.map((entry) => [entry.id, entry]));
     const replacements = /* @__PURE__ */ new Map();
     for (const replacement of extra.replacements || []) {
@@ -10078,9 +10101,9 @@
       ids.add(entry.id);
       after.push(entry);
     }
-    const focus = (compare && !hasBaseline ? [...before, ...after] : after).filter((entry) => entry.role === "target" || entry.role === "candidate");
+    const focus = (compare2 && !hasBaseline ? [...before, ...after] : after).filter((entry) => entry.role === "target" || entry.role === "candidate");
     if (!focus.length && !hasBaseline) fail2("\u672A\u627E\u5230\u9884\u89C8\u76EE\u6807\uFF0C\u8BF7\u9009\u62E9\u65B9\u5757\u6216\u4F20\u5165 targets\u3002", "NO_PREVIEW_TARGETS");
-    const phases = compare ? { ...hasBaseline ? {} : { before }, after } : { current: after };
+    const phases = compare2 ? { ...hasBaseline ? {} : { before }, after } : { current: after };
     return { focus, phases };
   }
   function focusBounds(entries2) {
@@ -10415,8 +10438,8 @@ ${varying}` : "",
   function markerSettings(entry, settings) {
     const overrides = (settings.annotations || []).find((item) => item.cube === entry.id || item.cube === entry.name);
     if (entry.role !== "target" && entry.role !== "candidate" && !overrides) return {};
-    const defaults = settings.mode === "vertices" ? { showVertices: true, showPivot: true, showLocalAxes: true } : {};
-    const parameters = Object.fromEntries(MARKERS.map((key) => [key, overrides?.[key] ?? settings[key] ?? defaults[key] ?? false]));
+    const defaults2 = settings.mode === "vertices" ? { showVertices: true, showPivot: true, showLocalAxes: true } : {};
+    const parameters = Object.fromEntries(MARKERS.map((key) => [key, overrides?.[key] ?? settings[key] ?? defaults2[key] ?? false]));
     return { ...parameters, vertices: overrides?.vertices, edges: overrides?.edges, faces: overrides?.faces };
   }
   function resolveMarkerEntry(entries2, target) {
@@ -10450,13 +10473,13 @@ ${varying}` : "",
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     const used = [];
-    const project3 = (point2) => {
+    const project4 = (point2) => {
       const ndc = point2.clone().project(camera);
       return { x: (ndc.x + 1) * width / 2, y: (1 - ndc.y) * height / 2, z: ndc.z };
     };
     function line(from, to, color, weight = 1.2, dashed = false) {
-      const a = project3(from);
-      const b = project3(to);
+      const a = project4(from);
+      const b = project4(to);
       if (a.z > 1 && b.z > 1 || a.z < -1 && b.z < -1) return;
       ctx.strokeStyle = color;
       ctx.lineWidth = weight;
@@ -10468,7 +10491,7 @@ ${varying}` : "",
       ctx.setLineDash([]);
     }
     function point(position, color, radius = 2.6) {
-      const pixel = project3(position);
+      const pixel = project4(position);
       if (pixel.z < -1 || pixel.z > 1) return;
       ctx.beginPath();
       ctx.arc(pixel.x, pixel.y, radius, 0, 2 * Math.PI);
@@ -10476,7 +10499,7 @@ ${varying}` : "",
       ctx.fill();
     }
     function label(position, text, color) {
-      const { x, y, z } = project3(position);
+      const { x, y, z } = project4(position);
       if (z < -1 || z > 1 || x < 0 || x > width || y < 0 || y > height) return;
       const w = ctx.measureText(text).width + 8;
       const h = font + 5;
@@ -10496,8 +10519,8 @@ ${varying}` : "",
     }
     function arrow(from, to, color, text) {
       line(from, to, color, 1.7);
-      const a = project3(from);
-      const b = project3(to);
+      const a = project4(from);
+      const b = project4(to);
       const angle = Math.atan2(b.y - a.y, b.x - a.x);
       if (b.z < -1 || b.z > 1) return;
       if (Math.hypot(b.x - a.x, b.y - a.y) > 5) {
@@ -10509,7 +10532,7 @@ ${varying}` : "",
       }
       if (text) label(to, text, color);
     }
-    return { line, point, label, arrow, project: project3 };
+    return { line, point, label, arrow, project: project4 };
   }
   function worldAxesGuide(ctx, camera) {
     const length = Math.max(18, Math.min(ctx.canvas.width, ctx.canvas.height) * 0.075);
@@ -10781,20 +10804,20 @@ ${varying}` : "",
     return { cubes: byCube, excludedCubeIds: [...stage2.pass.metadata.keys()].filter((id) => !stage2.pass.materials.get(stage2.models.get(id))) };
   }
   function pickGeometrySnapshot(stage2) {
-    const snapshots = /* @__PURE__ */ new Map();
+    const snapshots2 = /* @__PURE__ */ new Map();
     for (const entry of stage2.entries) {
       const mesh = stage2.models.get(entry.id);
       if (!stage2.pass.materials.get(mesh)) continue;
       const position = mesh.geometry.getAttribute("position");
       const faceSlots = position.count === 24 ? Array.from({ length: 24 }, (_, index) => new THREE.Vector3().fromBufferAttribute(position, index).applyMatrix4(mesh.matrix)) : [];
-      snapshots.set(entry.id, {
+      snapshots2.set(entry.id, {
         ...stage2.pass.metadata.get(entry.id),
         faceSlots,
         vertices: entry.geometry.renderVertices || entry.geometry.vertices,
         edges: entry.geometry.edges
       });
     }
-    return snapshots;
+    return snapshots2;
   }
   function signatures(entries2, models, resources) {
     return new Map(entries2.map((entry) => {
@@ -11023,19 +11046,19 @@ ${varying}` : "",
     if (width > 8192 || height > 8192 || width * height > MAX_PIXELS) {
       fail2("\u62FC\u56FE\u5C3A\u5BF8\u8FC7\u5927\uFF0C\u8BF7\u51CF\u5C11\u5217\u6570\u3001\u89C6\u89D2\u6216\u5355\u683C\u5927\u5C0F\uFF0C\u6216\u4F7F\u7528 separate\u3002");
     }
-    const context = canvas2d(width, height);
-    context.font = `${Math.floor(labelHeight * 0.52)}px sans-serif`;
-    context.textBaseline = "middle";
+    const context2 = canvas2d(width, height);
+    context2.font = `${Math.floor(labelHeight * 0.52)}px sans-serif`;
+    context2.textBaseline = "middle";
     for (const [index, frame] of frames.entries()) {
       const x = index % columns * settings.width;
       const y = Math.floor(index / columns) * (settings.height + labelHeight);
-      context.drawImage(frame.context.canvas, x, y + labelHeight);
-      context.fillStyle = "rgba(26, 29, 36, 0.95)";
-      context.fillRect(x, y, settings.width, labelHeight);
-      context.fillStyle = "#ecf0f5";
-      context.fillText(`${VIEW_LABELS[frame.view]}${PHASE_LABELS[frame.phase] ? ` \xB7 ${PHASE_LABELS[frame.phase]}` : ""}`, x + 8, y + labelHeight / 2);
+      context2.drawImage(frame.context.canvas, x, y + labelHeight);
+      context2.fillStyle = "rgba(26, 29, 36, 0.95)";
+      context2.fillRect(x, y, settings.width, labelHeight);
+      context2.fillStyle = "#ecf0f5";
+      context2.fillText(`${VIEW_LABELS[frame.view]}${PHASE_LABELS[frame.phase] ? ` \xB7 ${PHASE_LABELS[frame.phase]}` : ""}`, x + 8, y + labelHeight / 2);
     }
-    return { image: png(context.canvas), width, height, montageCells: frames.map(({ view, phase }, index) => ({
+    return { image: png(context2.canvas), width, height, montageCells: frames.map(({ view, phase }, index) => ({
       view,
       phase,
       x: index % columns * settings.width,
@@ -11169,7 +11192,7 @@ ${varying}` : "",
       const primary = issue.attribution.primaryCubeIds;
       const witness = issue.evidence.crossingPosition ? vector(issue.evidence.crossingPosition).lerp(vector(issue.worldPosition), 0.84).toArray() : issue.worldPosition;
       const phase = preview2.frames.some((frame) => frame.phase === "current") ? "current" : "after";
-      const views = preview2.frames.filter((frame) => frame.phase === phase).map((frame) => {
+      const views2 = preview2.frames.filter((frame) => frame.phase === phase).map((frame) => {
         const pixel = projectPixel(frame, witness);
         if (!pixel) return { view: frame.view, status: "out_of_frame" };
         const owner = pixelObject(frame, ...pixel) ?? null;
@@ -11193,7 +11216,7 @@ ${varying}` : "",
           nearbyCubes: nearby.map(({ cubeId, pixels, pixel: hit }) => ({ cubeId, pixels, pixel: hit, face: BOX_FACES[pixelFace(frame, ...hit)]?.[0] ?? null }))
         };
       });
-      return { ...issue, pixelEvidence: { method: "object_id_pixels_near_projected_witness", previewId, phase, views } };
+      return { ...issue, pixelEvidence: { method: "object_id_pixels_near_projected_witness", previewId, phase, views: views2 } };
     });
   }
   function renderComponent(cubes, options = {}, extra = {}) {
@@ -11205,8 +11228,8 @@ ${varying}` : "",
     if (baseline && options.captureBefore) fail2("\u5BF9\u6BD4\u5DF2\u6709\u57FA\u51C6\u65F6\u4E0D\u80FD\u540C\u65F6\u4FDD\u5B58\u65B0\u7684\u4FEE\u6539\u524D\u57FA\u51C6\u3002");
     if (options.compare && options.captureBefore) fail2("\u8BF7\u5148\u4FDD\u5B58\u57FA\u51C6\uFF0C\u518D\u8BF7\u6C42\u524D\u540E\u5BF9\u6BD4\u3002");
     const settings = frameSettings({ ...baseline?.options, ...options }, baseline);
-    const compare = Boolean(baseline || settings.compare);
-    const differences = compare && settings.differences === true;
+    const compare2 = Boolean(baseline || settings.compare);
+    const differences = compare2 && settings.differences === true;
     const needsColor = differences || Boolean(settings.captureBefore);
     const wireframe = settings.mode === "wireframe" || settings.wireframe === true;
     const pixelsPerPhase = settings.views.length * settings.width * settings.height;
@@ -11251,7 +11274,7 @@ ${varying}` : "",
         const stage2 = makeScene(entries2, settings, resources);
         const diagnostics = collectMeasurements(entries2, settings, extra.relationships);
         stageReports[phase] = { contacts: diagnostics.contacts, measurements: diagnostics.measurements, targets: entries2.filter((entry) => entry.role === "target" || entry.role === "candidate").map(({ id, name: name2 }) => ({ id, name: name2 })) };
-        if (compare || settings.captureBefore) stage2.signatures = signatures(entries2, stage2.models, resources);
+        if (compare2 || settings.captureBefore) stage2.signatures = signatures(entries2, stage2.models, resources);
         if (needsMask) {
           stage2.pass = buildIdPass(stage2, resources);
           if (capturePick || settings.captureBefore) stage2.geometry = pickGeometrySnapshot(stage2);
@@ -11296,7 +11319,7 @@ ${varying}` : "",
           frames.push(frameSet.before);
         }
         for (const [phase, stage2] of Object.entries(stages)) {
-          const context = canvas2d(width, height);
+          const context2 = canvas2d(width, height);
           const hidden = [];
           if (wireframe) {
             for (const mesh of stage2.models.values()) {
@@ -11307,18 +11330,18 @@ ${varying}` : "",
           engine.setClearColor(background, transparent ? 0 : 1);
           engine.clear();
           engine.render(stage2.scene, camera);
-          context.drawImage(engine.domElement, 0, 0);
+          context2.drawImage(engine.domElement, 0, 0);
           for (const [mesh, wasVisible] of hidden) mesh.visible = wasVisible;
           const pixels = needsMask ? {
-            ...needsColor && { rgba: context.getImageData(0, 0, width, height).data },
+            ...needsColor && { rgba: context2.getImageData(0, 0, width, height).data },
             mask: idPixels(engine, stage2, target, camera),
             ids: stage2.pass.ids,
             geometry: stage2.geometry,
             camera,
             revision: state.revision
           } : {};
-          drawAnnotations(context, camera, stage2.entries, { ...settings, measurements: stage2.diagnostics.measurements }, cameraFrame, extra.markers);
-          const rendered = { view, phase, width, height, image: png(context.canvas), context, ...pixels };
+          drawAnnotations(context2, camera, stage2.entries, { ...settings, measurements: stage2.diagnostics.measurements }, cameraFrame, extra.markers);
+          const rendered = { view, phase, width, height, image: png(context2.canvas), context: context2, ...pixels };
           if (needsMask) rendered.visibility = objectVisibility(rendered, stage2, engine, target, camera, settings);
           frames.push(rendered);
           frameSet[phase] = rendered;
@@ -11326,7 +11349,7 @@ ${varying}` : "",
         }
         if (differences) {
           const { before, after } = frameSet;
-          const { context, summaries, exposedByCube, changedFacesByCube } = diffFrame(
+          const { context: context2, summaries, exposedByCube, changedFacesByCube } = diffFrame(
             before,
             after,
             width,
@@ -11335,7 +11358,7 @@ ${varying}` : "",
             affected,
             settings.differenceTolerance ?? 12
           );
-          frames.push({ view, phase: "difference", width, height, image: png(context.canvas), context });
+          frames.push({ view, phase: "difference", width, height, image: png(context2.canvas), context: context2 });
           deltaRegions.push({ view, ...summaries });
           const maxGapPixels = settings.gapProbePixels ?? 8;
           impactViews.push({ view, exposedByCube, changedFacesByCube, ...compareSilhouette(before, after, maxGapPixels) });
@@ -11384,7 +11407,7 @@ ${varying}` : "",
         framing: fixedFraming,
         pose: settings.pose || "viewport",
         stages: stageReports,
-        ...extra.captureCells === true && { cells: frames.map(({ view, phase, context }) => ({ view, phase, canvas: context.canvas })) },
+        ...extra.captureCells === true && { cells: frames.map(({ view, phase, context: context2 }) => ({ view, phase, canvas: context2.canvas })) },
         ...captureId && { beforeId: captureId },
         ...previewId && { previewId, pixelOrigin: "top_left_of_view", capturedRevision: state.revision },
         ...settings.objectIds && !capturePick && { previewIdUnavailable: wireframe ? "wireframe" : "pixel_budget" },
@@ -11395,7 +11418,7 @@ ${varying}` : "",
           scope: wireframe ? "underlying_surfaces" : "solid_preview_objects",
           frames: frames.filter((frame) => frame.visibility).map(({ view, phase, visibility }) => ({ view, phase, ...visibility }))
         } },
-        ...compare && {
+        ...compare2 && {
           affectedCubeIds: [...affected],
           changedCubes: changes2,
           ...expected && { unexpectedChangedOriginalCubeIds: changes2.filter(({ cubeId }) => originalTargets.has(cubeId) && !expected.includes(cubeId)).map(({ cubeId }) => cubeId) },
@@ -11436,16 +11459,16 @@ ${varying}` : "",
       return false;
     });
   }
-  function executePreview(args, defaults, extra = {}) {
+  function executePreview(args, defaults2, extra = {}) {
     if (typeof Project === "undefined" || !Project) fail2("\u8BF7\u5148\u5728 Blockbench \u4E2D\u6253\u5F00\u4E00\u4E2A\u6A21\u578B\u3002", "NO_ACTIVE_PROJECT");
     const baseline = args.beforeId && BASELINES.get(args.beforeId);
-    const options = { objectIds: "auto", ...baseline?.options, ...defaults, ...args };
+    const options = { objectIds: "auto", ...baseline?.options, ...defaults2, ...args };
     const cubes = baseline?.project === Project && args.targets === void 0 ? comparisonTargets(baseline) : resolveCubes(args.targets, { includeChildren: args.includeChildren !== false });
     return toolResult(renderComponent(cubes, options, extra), options);
   }
-  function previewIssue({ issueId, views, width = 800, height = 800, radius, layout = "montage", includeSingles }) {
+  function previewIssue({ issueId, views: views2, width = 800, height = 800, radius, layout = "montage", includeSingles }) {
     const issue = resolveInspectionIssue(issueId);
-    const { attribution, evidence, worldPosition, pose: pose2 } = issue;
+    const { attribution, evidence, worldPosition, pose: pose4 } = issue;
     const point = vector(worldPosition);
     const related = [evidence.crossingPosition, evidence.pointA, evidence.point, evidence.pointB].filter(Boolean).map(vector);
     const extent2 = radius ?? Math.max(0.08, 1.35 * Math.max(
@@ -11456,12 +11479,12 @@ ${varying}` : "",
     ));
     const focusPoints = corners.map((corner) => point.clone().addScaledVector(vector(corner), extent2));
     const neighbors = issue.cubeIds.filter((id) => !attribution.primaryCubeIds.includes(id));
-    const closeupViews = views || (layout === "single" ? ["front"] : ["front", "right", "iso_front_left", "iso_bottom_left"]);
+    const closeupViews = views2 || (layout === "single" ? ["front"] : ["front", "right", "iso_front_left", "iso_bottom_left"]);
     const options = {
       views: closeupViews,
       width,
       height,
-      pose: pose2,
+      pose: pose4,
       layout,
       includeSingles,
       padding: 0.08,
@@ -11818,9 +11841,9 @@ ${varying}` : "",
     if (primary.normalize("NFKC").toLowerCase().includes(query.normalize("NFKC").toLowerCase())) score += 10;
     return score;
   }
-  function search({ query = "", category, status = DEFAULT_STATUSES, offset = 0, limit = 10 } = {}) {
+  function search({ query = "", category, status = DEFAULT_STATUSES, offset = 0, limit: limit2 = 10 } = {}) {
     const results = entries().filter((entry) => (!category || entry.category === category || entry.category.startsWith(`${category}/`)) && status.includes(entry.status)).map((entry) => ({ entry, score: searchScore(entry, query.trim()) })).filter((item) => !query.trim() || item.score > 0).sort((a, b) => b.score - a.score || Number(b.entry.status === "author_verified") - Number(a.entry.status === "author_verified") || b.entry.updatedAt.localeCompare(a.entry.updatedAt) || a.entry.id.localeCompare(b.entry.id));
-    return { total: results.length, offset, results: results.slice(offset, offset + limit).map(({ entry, score }) => ({
+    return { total: results.length, offset, results: results.slice(offset, offset + limit2).map(({ entry, score }) => ({
       id: entry.id,
       title: entry.title,
       category: entry.category,
@@ -11840,18 +11863,18 @@ ${varying}` : "",
       recordingId: entry.recordingId
     })) };
   }
-  function get({ id, includeSteps = false, offset = 0, limit = 30 }) {
+  function get({ id, includeSteps = false, offset = 0, limit: limit2 = 30 }) {
     const entry = lookup(id);
     const { recordingTerms, ...recording } = entry.recording || {};
     const result = { ...entry, recording: entry.recording ? recording : void 0 };
     if (includeSteps && entry.recordingId) {
       const record = readRecording(entry.recordingId);
-      result.steps = record.steps.slice(offset, offset + limit);
-      result.annotations = record.annotations.slice(offset, offset + limit);
+      result.steps = record.steps.slice(offset, offset + limit2);
+      result.annotations = record.annotations.slice(offset, offset + limit2);
     }
     return result;
   }
-  function preview({ id, step, limit = 4 }) {
+  function preview({ id, step, limit: limit2 = 4 }) {
     const entry = get({ id });
     let before;
     let after;
@@ -11878,7 +11901,7 @@ ${varying}` : "",
       uvMethod: entry.uvMethod,
       originalNotes: entry.originalNotes,
       unsuitableScenarios: entry.unsuitableScenarios,
-      images: refs.slice(0, limit)
+      images: refs.slice(0, limit2)
     };
     if (!refs.length) return result;
     return { content: [
@@ -12035,9 +12058,9 @@ ${varying}` : "",
     }
     let previousSize = size;
     let previousAxis;
-    const defaults = raw.segmentDefaults ?? {};
+    const defaults2 = raw.segmentDefaults ?? {};
     return steps.map((segment, index) => {
-      const params = { ...defaults, ...segment };
+      const params = { ...defaults2, ...segment };
       const legacy = row.operation === "kink_extrude" || row.operation === "vertex_pivot_extrude";
       let direction = params.direction;
       if (legacy && [1, -1].includes(params.directionSign)) direction = params.directionSign === 1 ? "positive" : "negative";
@@ -12099,8 +12122,8 @@ ${varying}` : "",
       return Math.abs(from) <= ADAPT_EPSILON !== Math.abs(value) <= ADAPT_EPSILON || Math.abs(from) > ADAPT_EPSILON && Math.sign(value) !== Math.sign(from);
     })) adaptationError("INCOMPATIBLE_TARGET_AXES", "\u76EE\u6807\u7684\u5C40\u90E8\u8F74\u5411\u6216\u96F6\u539A\u5EA6\u62D3\u6251\u4E0E\u793A\u8303\u4E0D\u540C\u3002");
     const scales = sourceSize.map((value, axis) => Math.abs(value) <= ADAPT_EPSILON ? null : targetSize[axis] / value);
-    const active2 = scales.filter((value) => value !== null);
-    if (active2.length < 2 || active2.some((value) => !Number.isFinite(value)) || Math.max(...active2) / Math.min(...active2) > MAX_SHAPE_DISTORTION) {
+    const active3 = scales.filter((value) => value !== null);
+    if (active3.length < 2 || active3.some((value) => !Number.isFinite(value)) || Math.max(...active3) / Math.min(...active3) > MAX_SHAPE_DISTORTION) {
       adaptationError("INCOMPATIBLE_TARGET_PROPORTIONS", "\u76EE\u6807\u7684\u5404\u5C40\u90E8\u8F74\u6BD4\u4F8B\u76F8\u5DEE\u8FC7\u5927\uFF0C\u65E0\u6CD5\u53EF\u9760\u8FC1\u79FB\u3002", { maxRelativeDistortion: MAX_SHAPE_DISTORTION, scales });
     }
     return scales;
@@ -12194,7 +12217,7 @@ ${varying}` : "",
     });
   }
   function adaptKnowledge(input, schemas2) {
-    const { knowledgeId, step, targets, preserveAnchors = true, inheritUVDensity = true, includeChildren = true, views } = input;
+    const { knowledgeId, step, targets, preserveAnchors = true, inheritUVDensity = true, includeChildren = true, views: views2 } = input;
     const state = checkProject({ ...input, modes: ["edit"] });
     const entry = lookup(knowledgeId);
     const provenance = {
@@ -12284,9 +12307,9 @@ ${varying}` : "",
       targets: results,
       ...!compatible && { code: "INCOMPATIBLE_ADAPTATION", error: "\u90E8\u5206\u6216\u5168\u90E8\u76EE\u6807\u65E0\u6CD5\u4F7F\u7528\u8FD9\u9879\u5C40\u90E8\u6280\u5DE7\uFF0C\u8BF7\u67E5\u770B\u76EE\u6807\u8BCA\u65AD\u3002" }
     };
-    if (!compatible || !views?.length) return summary2;
+    if (!compatible || !views2?.length) return summary2;
     try {
-      const rendered = renderComponent(cubes, { views, width: 320, height: 320, compare: true, pose: "edit" }, display);
+      const rendered = renderComponent(cubes, { views: views2, width: 320, height: 320, compare: true, pose: "edit" }, display);
       const images = rendered.images.map(({ image }) => ({ type: "image", data: image.slice(image.indexOf(",") + 1), mimeType: "image/png" }));
       return { content: [{ type: "text", text: JSON.stringify({ ...summary2, views: rendered.views }) }, ...images] };
     } catch (error) {
@@ -12325,7 +12348,7 @@ ${varying}` : "",
     const page = { offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() };
     const expectedRevision = z.number().int().min(1).optional();
     const adaptationSchemas = new Map(modelingTools(z).filter((tool2) => [...ADAPTABLE_OPERATIONS.values()].includes(tool2.name)).map((tool2) => [tool2.name, tool2.parameters]));
-    const tool = (name2, description, schema, execute) => ({ name: `knowledge_${name2}`, description, parameters: z.object(schema), execute });
+    const tool = (name2, description, schema, execute2) => ({ name: `knowledge_${name2}`, description, parameters: z.object(schema), execute: execute2 });
     return [
       tool("search", "\u6309\u4E2D\u6587\u6216\u82F1\u6587\u5173\u952E\u8BCD\u3001\u5206\u7C7B\u548C\u5BA1\u6838\u72B6\u6001\u68C0\u7D22\u672C\u5730\u5EFA\u6A21\u7ECF\u9A8C\u3002\u9ED8\u8BA4\u9690\u85CF\u5DF2\u5426\u5B9A\u7684\u6761\u76EE\u3002", {
         query: z.string().optional(),
@@ -12672,14 +12695,14 @@ ${varying}` : "",
       const face = panels[i].outerFace;
       if (faceAvailable(box, face)) quad(face.vertices.map((index) => box.vertices[index]), face.normal, "reference_face");
     }
-    const context = [...seam.boxes, ...scene];
-    const views = viewDirections2(args);
+    const context2 = [...seam.boxes, ...scene];
+    const views2 = viewDirections2(args);
     const visibilityDirections = COVERAGE_DIRECTIONS.map((direction) => new THREE.Vector3(...direction).normalize());
     const opacityCache = args.opacityCache;
     const opacity = (box, face) => faceAvailable(box, face) ? faceOpacity(box, face, opacityCache) : "hidden";
     const opaqueFace = (box, face) => opacity(box, face) === "opaque";
-    const blocked = (point, direction, boxes = context, limit = Infinity) => boxes.some((box) => isVisible(box.cube) && Number.isFinite(rayBox(box, point, direction, limit, opaqueFace)));
-    const affected = (point, normal, boxes = context) => views.filter((view) => view.direction.dot(normal) > 0.08 && !blocked(point, view.direction, boxes)).map((view) => view.name);
+    const blocked = (point, direction, boxes = context2, limit2 = Infinity) => boxes.some((box) => isVisible(box.cube) && Number.isFinite(rayBox(box, point, direction, limit2, opaqueFace)));
+    const affected = (point, normal, boxes = context2) => views2.filter((view) => view.direction.dot(normal) > 0.08 && !blocked(point, view.direction, boxes)).map((view) => view.name);
     const scratch = new THREE.Vector3();
     const signedProtrusion = (point) => {
       let best;
@@ -12711,11 +12734,11 @@ ${varying}` : "",
         if (area < EPS3) continue;
         normal.normalize();
         if (normal.dot(into) > 0) normal.negate();
-        if (context.some((box) => pointBoxDepth(box, point) >= -CONTACT) || blocked(point, normal)) continue;
+        if (context2.some((box) => pointBoxDepth(box, point) >= -CONTACT) || blocked(point, normal)) continue;
         targets.push({ point, normal, area, depth: Math.abs(into.dot(normal)) });
       }
     }
-    return { thickness, outward, signedProtrusion, blocked, affected, targets, views, visibilityDirections, context, opacity };
+    return { thickness, outward, signedProtrusion, blocked, affected, targets, views: views2, visibilityDirections, context: context2, opacity };
   }
   function workParent(cubes, args) {
     if (args.parent) {
@@ -13174,8 +13197,8 @@ ${varying}` : "",
     const spec = { ...cube, from, to, origin: [...cube.origin], rotation: [...cube.rotation] };
     const replacement = { ...specGeometry(spec, cube.parent), id: box.id, cube };
     const start = uninflatedWorldVertices(box)[fixedIndex];
-    const finish = uninflatedWorldVertices(replacement)[fixedIndex];
-    if (start.distanceTo(finish) > CONTACT || box.worldPivot.distanceTo(replacement.worldPivot) > CONTACT) return null;
+    const finish2 = uninflatedWorldVertices(replacement)[fixedIndex];
+    if (start.distanceTo(finish2) > CONTACT || box.worldPivot.distanceTo(replacement.worldPivot) > CONTACT) return null;
     let plan;
     try {
       plan = modelingPreparers.resize_from_anchor({
@@ -13535,12 +13558,12 @@ ${varying}` : "",
     }
     return summarize(finalists, measured.length, strategies, finalists.length);
   }
-  function pinnedCorners(boxes, context) {
+  function pinnedCorners(boxes, context2) {
     const matches2 = /* @__PURE__ */ new Map();
     for (const box of boxes) {
       const pivot = lowerPivotCorner(box);
       if (!pivot) continue;
-      for (const peer of context) {
+      for (const peer of context2) {
         if (box === peer || peer.id === box.id || !peer.bounds.clone().expandByScalar(0.02).containsPoint(pivot.point)) continue;
         const match = sharedLowerCorners(box, peer).find((item) => item.fold === box.id);
         if (!match) continue;
@@ -13659,12 +13682,12 @@ ${varying}` : "",
     ];
   }
   function readSignature(entry) {
-    const active2 = Cube.all;
+    const active3 = Cube.all;
     if (isGroup2(entry.parent) && (!Group.all.includes(entry.parent) || entry.parent.locked)) {
       throw modelError("CANDIDATE_STALE", "\u8865\u5757\u7684\u76EE\u6807\u9AA8\u9ABC\u5DF2\u5220\u9664\u6216\u9501\u5B9A\u3002");
     }
-    if (entry.sourceCubes.some((cube) => !active2.includes(cube))) throw modelError("CANDIDATE_STALE", "\u5019\u9009\u7684\u6765\u6E90\u65B9\u5757\u5DF2\u4E0D\u5B58\u5728\u3002");
-    const geometryList = active2.filter((cube) => isVisible(cube) || entry.sourceCubes.includes(cube)).map(geometry);
+    if (entry.sourceCubes.some((cube) => !active3.includes(cube))) throw modelError("CANDIDATE_STALE", "\u5019\u9009\u7684\u6765\u6E90\u65B9\u5757\u5DF2\u4E0D\u5B58\u5728\u3002");
+    const geometryList = active3.filter((cube) => isVisible(cube) || entry.sourceCubes.includes(cube)).map(geometry);
     const contents = geometryList.filter((box) => entry.sourceCubes.includes(box.cube) || box.bounds.intersectsBox(entry.bounds));
     contents.sort((a, b) => a.id.localeCompare(b.id));
     return JSON.stringify([
@@ -13875,12 +13898,12 @@ ${varying}` : "",
       ...proposal.strategy === "author_demonstration" && { authorTechnique: entry.authorTechnique }
     };
   }
-  function renderProposals(entries2, cubes, args) {
+  function renderProposals(entries2, cubes, args, framingEntries = entries2) {
     const width = args.width ?? 320;
     const height = args.height ?? 300;
-    const views = args.views ?? DEFAULT_VIEWS2;
+    const views2 = args.views ?? DEFAULT_VIEWS2;
     const options = {
-      views,
+      views: views2,
       width,
       height,
       customView: { direction: args.customView?.direction ?? VIEW_DIRECTIONS.custom },
@@ -13895,7 +13918,7 @@ ${varying}` : "",
         ...entry.proposal.visibleGap.misses.slice(0, 4).map(({ point }) => ({ position: coords(point), label: "\u53EF\u89C1\u7F1D\u9699", color: "#58a7ff" }))
       ] : void 0
     });
-    const allExtras = entries2.map((entry) => extraFor(entry));
+    const allExtras = framingEntries.map((entry) => extraFor(entry));
     const candidates = allExtras.flatMap((item, i) => item.candidates.map((candidate, j) => ({ ...candidate, spec: { ...candidate.spec, uuid: `gap-framing-${i}-${j}` } })));
     const fixed = renderComponent(cubes, options, { candidates, framingOnly: true });
     const common = { ...options, framing: fixed.framing };
@@ -13904,16 +13927,16 @@ ${varying}` : "",
     for (const [index, entry] of entries2.entries()) {
       const normal = renderComponent(cubes, common, { ...extraFor(entry), captureCells: true });
       const diagnostic = renderComponent(cubes, common, { ...extraFor(entry, true), captureCells: true });
-      columns.push({ text: `\u5019\u9009 ${index + 1}`, normal, diagnostic });
+      columns.push({ text: `\u5019\u9009 ${entry.column ?? index + 1}`, normal, diagnostic });
     }
     const images = ["normal", "diagnostic"].map((kind) => {
       const canvas = document.createElement("canvas");
       const labels = 24;
       canvas.width = width * columns.length;
-      canvas.height = (height + labels) * views.length;
+      canvas.height = (height + labels) * views2.length;
       const ctx = canvas.getContext("2d");
       ctx.font = "14px sans-serif";
-      for (const [row, view] of views.entries()) for (const [column, item] of columns.entries()) {
+      for (const [row, view] of views2.entries()) for (const [column, item] of columns.entries()) {
         const x = width * column;
         const y = (height + labels) * row;
         const cell = item[kind].cells?.find((frame) => frame.view === view);
@@ -13926,7 +13949,7 @@ ${varying}` : "",
       }
       return { image: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height };
     });
-    return { images, framing: common.framing, views };
+    return { images, framing: common.framing, views: views2 };
   }
   function distinctProposals(proposals, count, preferDifferentStrategies = false) {
     const signatures2 = /* @__PURE__ */ new Set();
@@ -13952,6 +13975,64 @@ ${varying}` : "",
     if (a.parts[0].requestedOffset !== b.parts[0].requestedOffset) return false;
     const resolution = 0.03;
     return a.strategy === b.strategy && a.parts.length === b.parts.length && a.trims.length === b.trims.length && Math.abs(a.gapCoverage - b.gapCoverage) <= 5e-3 && a.trims.every((trim, index) => trim.cube === b.trims[index].cube && Math.abs(trim.amount - b.trims[index].amount) <= resolution) && a.parts.every((piece, index) => piece.geometry.vertices.every((point, vertex) => point.distanceToSquared(b.parts[index].geometry.vertices[vertex]) <= resolution * resolution));
+  }
+  function compactCandidate(report) {
+    const {
+      candidateId,
+      eligible,
+      hardConstraintsSatisfied,
+      strategy,
+      cubeCount,
+      intent,
+      actualOffset,
+      offsetNormal,
+      gapCoverage,
+      visibleGapArea,
+      visibleOverlapArea,
+      maxExternalProtrusion,
+      sourceResizes,
+      accessoryResizes,
+      unresolvedIssues,
+      blockers,
+      warnings,
+      uvMode,
+      anchorMisses,
+      connected,
+      preview: preview2
+    } = report;
+    return {
+      candidateId,
+      eligible,
+      hardConstraintsSatisfied,
+      strategy,
+      cubeCount,
+      intent,
+      actualOffset,
+      offsetNormal,
+      gapCoverage,
+      visibleGapArea,
+      visibleOverlapArea,
+      maxExternalProtrusion,
+      sourceResizes,
+      accessoryResizes,
+      maxNeighborPenetration: report.evidence.maxNeighborPenetration,
+      unresolvedIssues,
+      blockers,
+      warnings,
+      uvMode,
+      anchorMisses,
+      connected,
+      ...preview2 && { column: preview2.column }
+    };
+  }
+  function inspectCandidate(args) {
+    const entry = lookupCandidate(args.candidateId);
+    const state = freshCandidate(entry, args);
+    const data = { ...state, candidate: entry.report, warnings: entry.fitWarnings, applied: false };
+    if (args.visualize === false) return data;
+    const { cubes, options, framingEntries } = entry.comparison;
+    const preview2 = renderProposals([entry], cubes, options, framingEntries);
+    return imageResponse({ ...data, views: preview2.views, framing: preview2.framing }, preview2.images);
   }
   function fitGap(request) {
     const limits = fittingLimits(request);
@@ -14018,9 +14099,9 @@ ${varying}` : "",
     const sceneRadius = limits.maxGap + (limits.offsetRange?.[1] ?? 0);
     const scene = available.filter((box) => boundsDistance(seamBounds, box.bounds) <= sceneRadius);
     const { proposals: measured, examinedCount, strategies, validatedCount } = search2(seam, anchors, pinned, parent, scene, args);
-    const limit = args.candidateCount ?? 3;
-    const feasible = distinctProposals(measured.filter((proposal) => !proposal.blocker.length), limit + 12, true);
-    const fallbacks = distinctProposals(measured.filter((proposal) => proposal.blocker.length).sort((a, b) => constraintLoss(a, limits) - constraintLoss(b, limits)), limit + 3);
+    const limit2 = args.candidateCount ?? 3;
+    const feasible = distinctProposals(measured.filter((proposal) => !proposal.blocker.length), limit2 + 12, true);
+    const fallbacks = distinctProposals(measured.filter((proposal) => proposal.blocker.length).sort((a, b) => constraintLoss(a, limits) - constraintLoss(b, limits)), limit2 + 3);
     const results = [];
     const renderEntries = [];
     const rejected = [];
@@ -14055,16 +14136,16 @@ ${varying}` : "",
     for (const proposal of feasible) {
       if (limits.surfaceMode === "visible_envelope" && renderEntries.some(({ entry }) => similarPreview(entry.proposal, proposal))) continue;
       append(proposal);
-      if (results.length >= limit) break;
+      if (results.length >= limit2) break;
     }
-    if (results.length < limit) {
+    if (results.length < limit2) {
       for (const proposal of fallbacks) {
         if (limits.surfaceMode === "visible_envelope" && rejected.some(({ entry }) => similarPreview(entry.proposal, proposal))) continue;
         append(proposal);
-        if (rejected.length >= limit) break;
+        if (rejected.length >= limit2) break;
       }
     }
-    const alternatives = rejected.slice(0, limit - results.length);
+    const alternatives = rejected.slice(0, limit2 - results.length);
     renderEntries.push(...alternatives);
     if (new Set(seam.boxes.map((box) => box.cube.parent)).size > 1) fitWarnings.push("\u6765\u6E90\u65B9\u5757\u5C5E\u4E8E\u4E0D\u540C\u7236\u7EA7\uFF0C\u5019\u9009\u6309\u9759\u6001\u7F16\u8F91\u59FF\u6001\u8BA1\u7B97\u3002");
     const output = {
@@ -14086,13 +14167,23 @@ ${varying}` : "",
       }
     };
     const previews = [];
-    if (args.visualize !== false && renderEntries.length) {
+    if (renderEntries.length) {
       const previewCubes = [.../* @__PURE__ */ new Set([
         ...seam.boxes.map((box) => box.cube),
         ...available.filter((box) => mainIds.has(box.id)).map((box) => box.cube),
         ...renderEntries.flatMap(({ entry }) => entry.proposal.trims.map((trim) => trim.cube))
       ])];
-      try {
+      const { views: views2, width, height, customView } = args;
+      const comparison = {
+        cubes: previewCubes,
+        options: { views: views2, width, height, customView },
+        framingEntries: renderEntries.map(({ entry }) => ({ appearance: entry.appearance, parent: entry.parent, proposal: { trims: entry.proposal.trims } }))
+      };
+      for (const [i, { entry, report }] of renderEntries.entries()) {
+        entry.column = i + 1;
+        if (report.eligible) Object.assign(entry, { comparison, report: structuredClone(report), fitWarnings });
+      }
+      if (args.visualize ?? args.responseMode !== "compact") try {
         const preview2 = renderProposals(renderEntries.map(({ entry }) => entry), previewCubes, args);
         previews.push(...preview2.images);
         output.preview = {
@@ -14109,20 +14200,27 @@ ${varying}` : "",
       }
     }
     if (fitWarnings.length) output.warnings = fitWarnings;
+    if (args.responseMode === "compact") {
+      output.candidates = results.map(compactCandidate);
+      output.rejectedCandidates = output.rejectedCandidates.map(compactCandidate);
+      if (output.closestCandidate) output.closestCandidate = compactCandidate(output.closestCandidate);
+      delete output.candidateStrategies;
+    }
     if (args.previewOnly === false && results.length) {
       Object.assign(output, commitCandidate({ candidateId: results[0].candidateId, projectId: state.projectId, expectedRevision: state.revision }));
     }
     return imageResponse(output, previews);
   }
   function gapTools(z) {
-    const project3 = projectParameters(z);
-    const candidate = z.object({ ...project3, candidateId: z.string().min(1) });
+    const project4 = projectParameters(z);
+    const candidate = z.object({ ...project4, candidateId: z.string().min(1) });
     const weights = Object.fromEntries(Object.keys(WEIGHTS).map((key) => [key, z.number().nonnegative().max(100).optional()]));
     return [{
       name: "fit_gap_cube",
       description: "\u5728\u865A\u62DF\u573A\u666F\u8BD5\u7B97\u4FDD\u6301\u53EF\u89C1\u5916\u8868\u9762\u548C\u56FA\u5B9A\u4E0B\u89D2\u7684\u9576\u5D4C\u8865\u5757\uFF0C\u8FD4\u56DE\u540C\u673A\u4F4D\u89C6\u89D2\u8868\u4E0E\u7EA6\u675F\u8BC1\u636E\u3002\u9ED8\u8BA4\u4EC5\u9884\u89C8\u3002",
       parameters: z.object({
-        ...project3,
+        ...project4,
+        responseMode: z.enum(["standard", "compact"]).optional(),
         sources: z.array(z.string()).min(2).max(32).optional(),
         anchors: z.array(z.object({ cube: z.string(), type: z.enum(["vertex", "edge", "face"]), id: z.string() })).max(2).optional(),
         mode: z.enum(["auto", "single", "double", "lining", "decorative"]).optional(),
@@ -14175,6 +14273,11 @@ ${varying}` : "",
       }),
       execute: fitGap
     }, {
+      name: "inspect_gap_candidate",
+      description: "\u6309\u5DF2\u6682\u5B58\u7684\u5019\u9009 ID \u5C55\u5F00\u539F\u65B9\u6848\u548C\u5BF9\u7167\u56FE\uFF0C\u4E0D\u91CD\u65B0\u6C42\u89E3\uFF1Bvisualize:false \u53EA\u53D6\u5B8C\u6574\u62A5\u544A\u3002",
+      parameters: candidate.extend({ visualize: z.boolean().optional() }),
+      execute: inspectCandidate
+    }, {
       name: "apply_gap_candidate",
       description: "\u6821\u9A8C\u9884\u89C8\u7684\u5DE5\u7A0B\u4FEE\u8BA2\u53F7\u548C\u51E0\u4F55\u7B7E\u540D\uFF0C\u5728\u5355\u4E2A Undo \u4E8B\u52A1\u4E2D\u5E94\u7528\u8865\u5757\u5019\u9009\u3002",
       parameters: candidate,
@@ -14195,17 +14298,17 @@ ${varying}` : "",
     if (!inspectionNames.has(tool.name)) return tool.parameters;
     return tool.parameters.extend({ inspectionId: z.string().min(1).max(128).optional().describe("\u53EF\u9009\u8C03\u7528\u7F16\u53F7\u3002\u63D0\u4F9B\u540E\uFF0C\u53E6\u4E00 MCP \u8C03\u7528\u53EF\u53D6\u6D88\u672C\u6B21\u626B\u63CF\u3002") });
   }
-  async function runInspection(tool, args, context) {
-    if (!inspectionNames.has(tool.name) || !args.inspectionId) return tool.execute(args, context);
+  async function runInspection(tool, args, context2) {
+    if (!inspectionNames.has(tool.name) || !args.inspectionId) return tool.execute(args, context2);
     const { projectId } = checkProject(args);
     const key = JSON.stringify([projectId, args.inspectionId]);
     if (active.has(key)) throw modelError("INSPECTION_ID_IN_USE", "\u8BE5\u7F16\u53F7\u5DF2\u5728\u626B\u63CF\u4E2D\u3002");
     if (active.size >= MAX_JOBS) throw modelError("INSPECTION_QUEUE_FULL", "\u5F53\u524D\u6B63\u5728\u8FDB\u884C\u591A\u9879\u6A21\u578B\u68C0\u67E5\u3002");
     const controller = new AbortController();
     active.set(key, controller);
-    const signal = context?.signal ? AbortSignal.any([context.signal, controller.signal]) : controller.signal;
+    const signal = context2?.signal ? AbortSignal.any([context2.signal, controller.signal]) : controller.signal;
     try {
-      return await tool.execute(args, { ...context, signal });
+      return await tool.execute(args, { ...context2, signal });
     } finally {
       if (active.get(key) === controller) active.delete(key);
     }
@@ -14241,7 +14344,17 @@ ${varying}` : "",
     "create_layered_cubes",
     "mirror_component"
   ]);
-  var previewWrites = /* @__PURE__ */ new Set(["fit_gap_cube", "assign_uv_inherit_density", "rotate_linked_cubes"]);
+  var previewWrites = /* @__PURE__ */ new Set([
+    "fit_gap_cube",
+    "assign_uv_inherit_density",
+    "rotate_linked_cubes",
+    "paint_face_grid",
+    "shade_model_base",
+    "generate_ysm_motion",
+    "create_hollow_shell",
+    "create_cube_array",
+    "create_grid_relief"
+  ]);
   function isModelWrite(name2, args) {
     return modelWrites.has(name2) || previewWrites.has(name2) && args.previewOnly === false;
   }
@@ -14264,7 +14377,7 @@ ${varying}` : "",
   function createWriteLedger(now = Date.now) {
     const entries2 = /* @__PURE__ */ new Map();
     const keyOf = (projectId, id) => JSON.stringify([projectId, id]);
-    function prune() {
+    function prune2() {
       const time = now();
       for (const [key, entry] of entries2) {
         if (entry.status !== "pending" && time - entry.updatedAt >= TTL) entries2.delete(key);
@@ -14272,13 +14385,13 @@ ${varying}` : "",
     }
     function query({ projectId, operationId }) {
       checkProject({ projectId });
-      prune();
+      prune2();
       const entry = entries2.get(keyOf(projectId, operationId));
       if (!entry) return { status: "unknown", operationId };
       const { name: name2, status, result, updatedAt } = entry;
       return { operationId, tool: name2, status, result, updatedAt };
     }
-    async function execute(name2, args, run) {
+    async function execute2(name2, args, run) {
       if (!args.projectId || args.expectedRevision === void 0) {
         throw modelError("PROJECT_GUARD_REQUIRED", "\u5199\u64CD\u4F5C\u9700\u8981 projectId \u548C expectedRevision\u3002\u8BF7\u5148\u8BFB\u53D6\u5F53\u524D\u5DE5\u7A0B\u72B6\u6001\u3002");
       }
@@ -14287,7 +14400,7 @@ ${varying}` : "",
         checkProject(args);
         return run();
       }
-      prune();
+      prune2();
       const key = keyOf(args.projectId, args.operationId);
       const signature = JSON.stringify(canonical(args));
       const previous = entries2.get(key);
@@ -14332,11 +14445,81 @@ ${varying}` : "",
         entry.updatedAt = now();
       }
     }
-    return { query, execute, clear: () => entries2.clear() };
+    return { query, execute: execute2, clear: () => entries2.clear() };
+  }
+
+  // src/link-cache.js
+  var trees = /* @__PURE__ */ new Map();
+  var ttl = 10 * 6e4;
+  var pose = { pose: "edit", includeInflate: false };
+  function resetLinkCache() {
+    trees.clear();
+  }
+  function uvSignature(cube) {
+    return JSON.stringify([
+      cube.box_uv,
+      cube.uv_offset,
+      cube.mirror_uv,
+      cube.autouv,
+      Object.entries(cube.faces).map(([key, face]) => [key, face.uv, face.rotation, face.texture])
+    ]);
+  }
+  function fingerprint(cubes) {
+    return JSON.stringify(cubes.map((cube) => {
+      const parents = [];
+      for (let node = cube.parent; node instanceof Group; node = node.parent) {
+        parents.push([node.uuid, node.origin, node.rotation, node.scale, node.getTypeBehavior?.("use_absolute_position")]);
+      }
+      return [
+        cube.uuid,
+        cube.from,
+        cube.to,
+        cube.origin,
+        cube.rotation,
+        cube.inflate,
+        cube.stretch,
+        cube.rescale,
+        cube.mesh?.rotation.order || Format.euler_order,
+        parents,
+        parentMatrix(cube.parent, pose).elements,
+        geometryFor(cube, pose).matrix.elements,
+        cube.faces && uvSignature(cube)
+      ];
+    }));
+  }
+  function prune(state, now) {
+    for (const [id, tree] of trees) {
+      if (tree.project !== Project || tree.projectId !== state.projectId || tree.revision !== state.revision || now - tree.lastUsed >= ttl) trees.delete(id);
+    }
+  }
+  function cacheLinks(state, cubes, links, tolerance) {
+    const now = Date.now();
+    prune(state, now);
+    const id = globalThis.crypto.randomUUID();
+    const signature = fingerprint(cubes);
+    if (trees.size >= 32) trees.delete(trees.keys().next().value);
+    trees.set(id, { ...state, project: Project, cubes, links, tolerance, signature, lastUsed: now });
+    return id;
+  }
+  function readLinks(state, id, tolerance) {
+    const now = Date.now();
+    prune(state, now);
+    const tree = trees.get(id);
+    if (!tree || !tree.cubes.every((cube) => Cube.all.includes(cube)) || tree.signature !== fingerprint(tree.cubes)) {
+      trees.delete(id);
+      throw modelError("STALE_LINK_TREE", "\u5171\u8FB9\u6811\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u8C03\u7528 trace_cube_links\u3002");
+    }
+    if (tolerance !== void 0 && tolerance !== tree.tolerance) {
+      throw modelError("LINK_TOLERANCE_MISMATCH", "\u5BB9\u5DEE\u4E0D\u540C\uFF0C\u8BF7\u91CD\u65B0\u8C03\u7528 trace_cube_links\u3002");
+    }
+    trees.delete(id);
+    tree.lastUsed = now;
+    trees.set(id, tree);
+    return { links: tree.links.map((link) => ({ ...link })), tolerance: tree.tolerance };
   }
 
   // src/articulation.js
-  var pose = { pose: "edit", includeInflate: false };
+  var pose2 = { pose: "edit", includeInflate: false };
   var name = "rotate_linked_cubes";
   function linkTree(args) {
     const children = /* @__PURE__ */ new Map();
@@ -14393,7 +14576,7 @@ ${varying}` : "",
     return error;
   }
   function rotatedSpec(cube, before, transform) {
-    const parent = parentMatrix(cube.parent, pose);
+    const parent = parentMatrix(cube.parent, pose2);
     if (!Number.isFinite(parent.determinant()) || !parent.determinant()) {
       throw modelError("NON_INVERTIBLE_TRANSFORM", "\u7236\u7EA7\u53D8\u6362\u65E0\u6CD5\u6C42\u9006\u3002");
     }
@@ -14408,15 +14591,6 @@ ${varying}` : "",
     assertBounds(cube, spec.from, spec.to);
     return spec;
   }
-  function uvSignature(cube) {
-    return JSON.stringify([
-      cube.box_uv,
-      cube.uv_offset,
-      cube.mirror_uv,
-      cube.autouv,
-      Object.entries(cube.faces).map(([key, face]) => [key, face.uv, face.rotation, face.texture])
-    ]);
-  }
   function rotate(args) {
     const previewOnly = args.previewOnly !== false;
     if (!previewOnly && (!args.projectId || args.expectedRevision === void 0)) {
@@ -14427,9 +14601,16 @@ ${varying}` : "",
       throw modelError("UNSUPPORTED_ROTATION", "\u672C\u5DE5\u5177\u8981\u6C42\u652F\u6301\u81EA\u7531\u65CB\u8F6C\u65B9\u5757\u7684\u683C\u5F0F\u3002");
     }
     if (!args.angle || !Number.isFinite(args.angle)) throw modelError("INVALID_ANGLE", "\u8BF7\u6307\u5B9A\u975E\u96F6\u65CB\u8F6C\u89D2\u5EA6\u3002");
+    if (args.links !== void 0 === (args.linkTreeId !== void 0)) {
+      throw modelError("INVALID_LINK_SOURCE", "\u5FC5\u987B\u4E14\u53EA\u80FD\u6307\u5B9A links \u6216 linkTreeId\u3002");
+    }
+    if (args.linkTreeId !== void 0) {
+      const { linkTreeId, ...rest } = args;
+      args = { ...rest, ...readLinks(state, linkTreeId, args.tolerance) };
+    }
     const { links, cubes, hinge, moving } = linkTree(args);
     const tolerance = args.tolerance ?? 1e-5;
-    const before = new Map(cubes.map((cube) => [cube, geometryFor(cube, pose)]));
+    const before = new Map(cubes.map((cube) => [cube, geometryFor(cube, pose2)]));
     const seams = links.map((link) => ({
       ...link,
       parent: link.parent.uuid,
@@ -14443,12 +14624,12 @@ ${varying}` : "",
     function verify(native) {
       const after = new Map(before);
       const moved2 = replacements.map(({ cube, spec, uv }) => {
-        const geometry2 = native ? geometryFor(cube, pose) : geometryForSpec({
+        const geometry2 = native ? geometryFor(cube, pose2) : geometryForSpec({
           ...spec,
           stretch: cube.stretch,
           rescale: cube.rescale,
           mesh: cube.mesh
-        }, cube.parent, pose);
+        }, cube.parent, pose2);
         after.set(cube, geometry2);
         const vertexError = Math.max(...before.get(cube).vertices.map((point, i) => point.clone().applyMatrix4(transform).distanceTo(geometry2.vertices[i])));
         if (!(vertexError <= 1e-5)) throw modelError("GEOMETRY_MISMATCH", "\u7236\u7EA7\u53D8\u6362\u6216\u683C\u5F0F\u9650\u5236\u5BFC\u81F4\u65B9\u5757\u4E0D\u80FD\u521A\u6027\u65CB\u8F6C\u3002", { uuid: cube.uuid, vertexError });
@@ -14483,9 +14664,15 @@ ${varying}` : "",
       hinge: hinge.child.uuid,
       angle: args.angle,
       tolerance,
-      axis: { start: start.toArray(), end: end.toArray(), direction: direction.toArray() },
-      moved,
-      seams
+      ...args.responseMode === "compact" ? {
+        ...args.operationId ? { operationId: args.operationId } : {},
+        movedIds: moved.map((item) => item.uuid),
+        movedCount: moved.length,
+        maxVertexError: Math.max(...moved.map((item) => item.vertexError)),
+        maxSeamError: Math.max(...seams.map((item) => Math.max(item.beforeError, item.afterError))),
+        anomalies: [],
+        ...previewOnly ? { expand: "rotate_linked_cubes previewOnly=true responseMode=standard" } : {}
+      } : { axis: { start: start.toArray(), end: end.toArray(), direction: direction.toArray() }, moved, seams }
     };
     if (!preview2) return result;
     return { content: [
@@ -14498,10 +14685,12 @@ ${varying}` : "",
     const edge = z.string().regex(/^e(?:[0-9]|1[01])$/);
     return [{
       name,
-      description: "\u6309\u663E\u5F0F\u94FE\u63A5\u6811\u7684\u4E16\u754C\u5171\u8FB9\u65CB\u8F6C\u6307\u5B9A\u5B50\u8282\u70B9\u53CA\u4E0B\u6E38\uFF0C\u5FFD\u7565 inflate\u3002\u9ED8\u8BA4\u53EA\u9884\u89C8\u3002",
+      description: "\u6309 links \u6216 linkTreeId \u7684\u4E16\u754C\u5171\u8FB9\u65CB\u8F6C\u6307\u5B9A\u5B50\u8282\u70B9\u53CA\u4E0B\u6E38\uFF0C\u5FFD\u7565 inflate\u3002\u9ED8\u8BA4\u53EA\u9884\u89C8\u3002",
       parameters: z.object({
         ...projectParameters(z),
-        links: z.array(z.object({ parent: id, child: id, parentEdge: edge, childEdge: edge })).min(1).max(256),
+        links: z.array(z.object({ parent: id, child: id, parentEdge: edge, childEdge: edge })).min(1).max(256).optional(),
+        linkTreeId: id.optional().describe("\u4E0E links \u4E8C\u9009\u4E00\uFF1B\u5931\u6548\u540E\u91CD\u65B0 trace_cube_links\u3002"),
+        responseMode: z.enum(["standard", "compact"]).optional(),
         hinge: id.describe("\u94F0\u94FE\u4E0B\u6E38\u9996\u5757\u7684 UUID \u6216\u552F\u4E00\u540D\u79F0"),
         angle: z.number().min(-360).max(360).describe("\u6CBF\u7236\u8FB9\u8D77\u70B9\u5230\u7EC8\u70B9\u53F3\u624B\u65CB\u8F6C\u7684\u589E\u91CF\u89D2\u5EA6\uFF08\u5EA6\uFF09\uFF0C\u975E\u96F6"),
         tolerance: z.number().positive().max(0.01).optional(),
@@ -14528,7 +14717,7 @@ ${varying}` : "",
     }
     return found;
   }
-  function trace({ root: root2, targets, tolerance = 1e-5 }) {
+  function trace({ root: root2, targets, tolerance = 1e-5, responseMode }) {
     const cubes = targets.map(resolveCube);
     const ids = cubes.map((cube) => cube.uuid);
     const start = resolveCube(root2).uuid;
@@ -14568,6 +14757,29 @@ ${varying}` : "",
     }
     const unreachable = ids.filter((id) => !visited.has(id));
     const ready = !conflicts.length && !unreachable.length;
+    if (responseMode === "compact") {
+      const state = checkProject();
+      const children = /* @__PURE__ */ new Map();
+      if (ready) for (const { parent, child } of links) {
+        if (!children.has(parent)) children.set(parent, []);
+        children.get(parent).push(child);
+      }
+      const branches = [...children].filter(([, ids2]) => ids2.length > 1).map(([parent, children2]) => ({ parent, children: children2 }));
+      return {
+        ...state,
+        root: start,
+        tolerance,
+        ready,
+        nodeCount: ids.length,
+        branches,
+        unreachable,
+        ...ready ? { linkTreeId: cacheLinks(state, cubes, links, tolerance) } : {},
+        conflicts: conflicts.slice(0, 8).map(({ type, parent, child }) => ({ type, parent, child })),
+        conflictCount: conflicts.length,
+        omittedConflicts: Math.max(0, conflicts.length - 8),
+        expand: "trace_cube_links responseMode=standard"
+      };
+    }
     return { root: start, tolerance, ready, links: ready ? links : [], conflicts, unreachable };
   }
   function traceTools(z) {
@@ -14577,20 +14789,1178 @@ ${varying}` : "",
       parameters: z.object({
         root: z.string().min(1),
         targets: z.array(z.string().min(1)).min(2).max(64),
+        responseMode: z.enum(["standard", "compact"]).optional().describe("compact \u4EC5\u5728 ready \u65F6\u8FD4\u56DE\u4E34\u65F6 linkTreeId \u4EE3\u66FF links\u3002"),
         tolerance: z.number().positive().max(1e-3).optional()
       }),
       execute: trace
     }];
   }
 
+  // src/face-paint.js
+  var FACES3 = ["north", "south", "east", "west", "up", "down"];
+  var snapshots = /* @__PURE__ */ new WeakMap();
+  var versions = /* @__PURE__ */ new WeakMap();
+  var sequence = Date.now() * 1e3;
+  function textureVersion(layouts, records) {
+    const ids = layouts.map(({ metrics, bitmap }) => {
+      const { texture, width, height, uvWidth, uvHeight, source } = metrics;
+      const previous = snapshots.get(texture);
+      const size = [width, height, uvWidth, uvHeight].join("/");
+      if (previous && previous.source === source && previous.size === size && previous.data.every((value, index) => value === bitmap.data[index])) return previous.id;
+      const id = ++sequence;
+      snapshots.set(texture, { id, size, source, data: bitmap.data });
+      return id;
+    });
+    const scope = records.map(({ cube, key, texture, uv, rotation }) => [cube.uuid, key, texture.uuid, uv, rotation]);
+    const signature = JSON.stringify([ids, scope]);
+    if (!versions.has(Project)) versions.set(Project, /* @__PURE__ */ new Map());
+    const cache = versions.get(Project);
+    if (!cache.has(signature)) {
+      if (cache.size >= 32) cache.delete(cache.keys().next().value);
+      cache.set(signature, `face-${++sequence}`);
+    }
+    return cache.get(signature);
+  }
+  function mapping({ rect, rotation, uv, metrics, turned }) {
+    if (!rect || rotation % 90 !== 0 || !Number.isFinite(rotation) || !rect.every(Number.isInteger) || rect[0] < 0 || rect[1] < 0 || rect[2] > metrics.width || rect[3] > metrics.height) {
+      throw modelError("INVALID_FACE_UV", "\u9700\u8981\u56FE\u96C6\u5185\u975E\u7A7A\u3001\u7269\u7406\u7EB9\u7D20\u5BF9\u9F50\u7684 UV \u548C\u76F4\u89D2\u65CB\u8F6C\u3002");
+    }
+    const [left, top, right, bottom] = rect;
+    const w = right - left, h = bottom - top;
+    return {
+      width: turned ? h : w,
+      height: turned ? w : h,
+      index(x, y) {
+        let u = x, v = y;
+        if (rotation === 90) [u, v] = [y, h - 1 - x];
+        if (rotation === 180) [u, v] = [w - 1 - x, h - 1 - y];
+        if (rotation === 270) [u, v] = [w - 1 - y, x];
+        const column = uv[0] > uv[2] ? right - 1 - u : left + u;
+        const row = uv[1] > uv[3] ? bottom - 1 - v : top + v;
+        return row * metrics.width + column;
+      }
+    };
+  }
+  function readGrid(grid, data) {
+    if (grid.width * grid.height > 65536) throw modelError("GRID_TOO_LARGE", "\u8BFB\u53D6\u4E0A\u9650\u4E3A 65536 \u4E2A\u7EB9\u7D20\u3002");
+    const symbols = /* @__PURE__ */ new Map();
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const rows = [];
+    for (let y = 0; y < grid.height; y++) {
+      let row = "";
+      for (let x = 0; x < grid.width; x++) {
+        const i = grid.index(x, y) * 4;
+        if (!data[i + 3]) {
+          row += ".";
+          continue;
+        }
+        const hex = "#" + Array.from(data.subarray(i, i + 4), (n) => n.toString(16).padStart(2, "0")).join("");
+        if (!symbols.has(hex)) symbols.set(hex, alphabet[symbols.size] ?? String.fromCodePoint(131072 + symbols.size));
+        row += symbols.get(hex);
+      }
+      rows.push(row);
+    }
+    return { rows, palette: Object.fromEntries([...symbols].map(([hex, symbol]) => [symbol, hex])) };
+  }
+  function paint(args, grid, set2) {
+    const { x = 0, y = 0 } = args;
+    const rows = args.rows.map((row) => Array.from(row));
+    const width = rows[0]?.length;
+    if (!width || rows.some((row) => row.length !== width) || ![x, y].every((n) => Number.isSafeInteger(n) && n >= 0) || x + width > grid.width || y + rows.length > grid.height) {
+      throw modelError("INVALID_GRID", "\u77E9\u9635\u9700\u7B49\u5BBD\uFF0C\u4E14\u4E0D\u5F97\u8D85\u51FA\u9762\u5C40\u90E8\u7EB9\u7D20\u8303\u56F4\u3002");
+    }
+    const colors = /* @__PURE__ */ new Map();
+    for (const [symbol, hex] of Object.entries(args.palette)) {
+      if (Array.from(symbol).length !== 1 || symbol === "." || !/^#[\da-f]{6}([\da-f]{2})?$/i.test(hex)) {
+        throw modelError("INVALID_PALETTE", "\u8C03\u8272\u677F\u952E\u4E3A\u5355\u5B57\u7B26\uFF08\u4E0D\u542B .\uFF09\uFF0C\u989C\u8272\u4E3A #RRGGBB \u6216 #RRGGBBAA\u3002");
+      }
+      const rgba = hex.slice(1).match(/../g).map((pair) => parseInt(pair, 16));
+      if (rgba.length === 3) rgba.push(255);
+      colors.set(symbol, rgba);
+    }
+    rows.forEach((row, dy) => row.forEach((symbol, dx) => {
+      if (symbol === ".") return;
+      const rgba = colors.get(symbol);
+      if (!rgba) throw modelError("INVALID_PALETTE", `\u8C03\u8272\u677F\u7F3A\u5C11\u5B57\u7B26 ${symbol}\u3002`);
+      if (rgba[3]) set2(grid.index(x + dx, y + dy), rgba);
+    }));
+  }
+  function shade({ levels = 4, strength = 0.35 }, normal, light, grid, data, set2) {
+    const level = Math.round((normal.dot(light) + 1) / 2 * (levels - 1));
+    const gain = 1 - strength * (1 - level / (levels - 1));
+    if (!Number.isFinite(gain)) throw modelError("INVALID_LIGHT", "\u6CD5\u7EBF\u6216\u5149\u7167\u65E0\u6548\u3002");
+    for (let y = 0; y < grid.height; y++) {
+      for (let x = 0; x < grid.width; x++) {
+        const index = grid.index(x, y), i = index * 4;
+        if (!data[i + 3]) continue;
+        set2(index, [Math.round(data[i] * gain), Math.round(data[i + 1] * gain), Math.round(data[i + 2] * gain), data[i + 3]]);
+      }
+    }
+    return { level, gain };
+  }
+  function guardSharing(layouts, records) {
+    for (const { texture, rect, key, cube } of records) {
+      const layout = layouts.get(texture);
+      if (!layout?.changedPixels || !rect) continue;
+      const [left, top, right, bottom] = pixelBounds(rect);
+      const { width, height } = layout.metrics;
+      for (let y = Math.max(0, top); y < Math.min(height, bottom); y++) {
+        for (let x = Math.max(0, left); x < Math.min(width, right); x++) {
+          const index = y * width + x;
+          if (layout.mask[index] && ++layout.mask[index] > 2) {
+            throw modelError("SHARED_FACE_PIXEL", "\u76EE\u6807\u7EB9\u7D20\u88AB\u591A\u4E2A\u9762\u4F7F\u7528\uFF0C\u8BF7\u5148\u5206\u914D\u72EC\u7ACB UV\u3002", { cubeId: cube.uuid, face: key, x, y });
+          }
+        }
+      }
+    }
+  }
+  function facePng(grid, data) {
+    const { width, height } = grid;
+    if (width * height > 65536) throw modelError("GRID_TOO_LARGE", "\u9762\u56FE\u9884\u89C8\u4E0A\u9650\u4E3A 65536 \u4E2A\u7EB9\u7D20\u3002");
+    const image = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = grid.index(x, y) * 4;
+        image.set(data.subarray(i, i + 4), (y * width + x) * 4);
+      }
+    }
+    return encode(width, height, image).source;
+  }
+  function encode(width, height, pixels, layout) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context2 = canvas.getContext("2d");
+    const image = context2.createImageData(width, height);
+    image.data.set(pixels);
+    context2.putImageData(image, 0, 0);
+    if (layout && context2.getImageData(0, 0, width, height).data.some((value, i) => !layout.mask[i >> 2] && value !== layout.bitmap.data[i])) {
+      throw modelError("UNAUTHORIZED_PIXEL_CHANGE", "\u753B\u5E03\u8F6C\u6362\u5F71\u54CD\u8BA1\u5212\u5916\u7EB9\u7D20\u3002");
+    }
+    const source = canvas.toDataURL("image/png");
+    if (!source.startsWith("data:image/png;base64,")) throw modelError("BITMAP_PREPARE_FAILED", "\u65E0\u6CD5\u5BFC\u51FA\u8D34\u56FE\u3002");
+    return { canvas, source, layout };
+  }
+  function execute(type, args) {
+    const read = type === "get_face_grid", shading = type === "shade_model_base";
+    const commit2 = !read && args.previewOnly === false;
+    if (commit2 && (!args.projectId || args.expectedRevision === void 0 || !args.expectedTextureVersion)) {
+      throw modelError("PAINT_GUARD_REQUIRED", "\u63D0\u4EA4\u9700 projectId\u3001expectedRevision \u53CA\u8BFB\u53D6\u6216\u9884\u89C8\u8FD4\u56DE\u7684 expectedTextureVersion\u3002");
+    }
+    const state = checkProject(args);
+    if (shading && args.all === true && args.targets !== void 0) {
+      throw modelError("INVALID_PAINT_SCOPE", "all:true \u4E0E targets \u4E0D\u53EF\u540C\u65F6\u6307\u5B9A\u3002");
+    }
+    const reader = createUvReader();
+    const selected = new Set(shading ? resolveCubes(args.targets, { all: args.all === true }) : [resolveCube(args.target)]);
+    if (!read) {
+      for (const cube of selected) {
+        for (let node = cube; node && node !== "root"; node = node.parent) {
+          if (node.locked) throw modelError("TARGET_LOCKED", "\u76EE\u6807\u65B9\u5757\u6216\u7956\u5148\u9AA8\u9ABC\u5DF2\u9501\u5B9A\u3002", { id: node.uuid });
+        }
+      }
+    }
+    const all = cubeFaceRecords(Cube.all, reader, false);
+    const records = all.filter((r) => selected.has(r.cube) && (shading ? !args.faces || args.faces.includes(r.key) : args.face === r.key));
+    if (!records.length) throw modelError("NO_PAINT_FACE", "\u627E\u4E0D\u5230\u542F\u7528\u7684\u76EE\u6807\u9762\u3002");
+    const layouts = /* @__PURE__ */ new Map();
+    for (const record of records) {
+      const { metrics, texture, cube } = record;
+      if (!metrics || metrics.frames !== 1 || !Texture.all.includes(texture)) throw modelError("INVALID_TEXTURE", "\u9700\u8981\u5DF2\u52A0\u8F7D\u7684\u5355\u5E27\u8D34\u56FE\u3002");
+      if (!read && (texture.locked || !canWriteBitmap(metrics))) {
+        throw modelError("BITMAP_READ_ONLY", "\u62D2\u7EDD\u4FEE\u6539\u9501\u5B9A\u5BF9\u8C61\u3001\u5916\u94FE\u6216\u5206\u5C42\u8D34\u56FE\u3002");
+      }
+      record.grid = mapping(record);
+      if (layouts.has(texture)) continue;
+      const bitmap = reader.bitmap(metrics);
+      if (!bitmap) throw modelError("BITMAP_UNREADABLE", "\u65E0\u6CD5\u8BFB\u53D6\u8D34\u56FE\u50CF\u7D20\u3002");
+      layouts.set(texture, { metrics, bitmap, changedPixels: 0 });
+    }
+    const list = [...layouts.values()];
+    const version = textureVersion(list, records);
+    if (args.expectedTextureVersion !== void 0 && args.expectedTextureVersion !== version) {
+      throw modelError("TEXTURE_VERSION_CONFLICT", "\u8D34\u56FE\u6216\u64CD\u4F5C\u8303\u56F4\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u6216\u9884\u89C8\u3002");
+    }
+    const result = { ok: true, ...state, textureVersion: version };
+    if (read) {
+      const { grid, cube, key, texture, uv, rotation, rect } = records[0];
+      return {
+        ...result,
+        cubeId: cube.uuid,
+        face: key,
+        textureId: texture.uuid,
+        uv,
+        rotation,
+        rect,
+        width: grid.width,
+        height: grid.height,
+        ...readGrid(grid, list[0].bitmap.data)
+      };
+    }
+    const light = shading && new THREE.Vector3(...args.light ?? [-1, 2, -1]).normalize();
+    if (shading && !light.lengthSq()) throw modelError("INVALID_LIGHT", "\u8BF7\u63D0\u4F9B\u975E\u96F6\u5149\u6E90\u65B9\u5411\u3002");
+    const geometry2 = /* @__PURE__ */ new Map();
+    const faces = records.map(({ cube, key, grid, texture }) => {
+      const layout = layouts.get(texture), data = layout.bitmap.data;
+      const set2 = (index, color) => {
+        const i = index * 4;
+        if (color.every((value, channel) => data[i + channel] === value)) return;
+        layout.output ??= data.slice();
+        layout.mask ??= new Uint8Array(data.length / 4);
+        layout.output.set(color, i);
+        layout.mask[index] = 1;
+        layout.changedPixels++;
+      };
+      const report = { cubeId: cube.uuid, face: key, textureId: texture.uuid, width: grid.width, height: grid.height };
+      if (!shading) paint(args, grid, set2);
+      else {
+        if (!geometry2.has(cube)) geometry2.set(cube, geometryFor(cube, { pose: "edit" }).faces);
+        const { normal } = geometry2.get(cube).find((face) => face.id === key);
+        Object.assign(report, shade(args, normal, light, grid, data, set2));
+      }
+      return report;
+    });
+    guardSharing(layouts, [...all, ...meshFaceRecords(reader)]);
+    const changed = list.filter((layout) => layout.changedPixels);
+    const changedPixels = changed.reduce((sum, layout) => sum + layout.changedPixels, 0);
+    const preview2 = { ...result, applied: false, faces, changedPixels };
+    if (!commit2 && !shading && args.visualize) {
+      const { bitmap, output } = list[0];
+      const images = [bitmap.data, output ?? bitmap.data].map((data) => ({
+        type: "image",
+        mimeType: "image/png",
+        data: facePng(records[0].grid, data).slice("data:image/png;base64,".length)
+      }));
+      return { content: [{ type: "text", text: JSON.stringify(preview2) }, ...images] };
+    }
+    if (!commit2 || !changed.length) return preview2;
+    const updates = changed.map((layout) => encode(layout.metrics.width, layout.metrics.height, layout.output, layout));
+    runTransaction(shading ? "\u6A21\u578B\u57FA\u7840\u7740\u8272" : "\u9762\u5C40\u90E8\u7ED8\u753B", {
+      projectId: state.projectId,
+      expectedRevision: state.revision,
+      modes: ["edit", "paint"],
+      bitmap: true,
+      textures: changed.map((layout) => layout.metrics.texture),
+      operation: { ...args, type }
+    }, () => {
+      list.forEach(verifyBitmapBase);
+      updates.forEach(updateBitmap);
+      globalThis.UVEditor?.loadData?.();
+    });
+    return { ok: true, ...checkProject({ projectId: state.projectId }), applied: true, faces, changedPixels, baseTextureVersion: version };
+  }
+  function facePaintTools(z) {
+    const face = z.enum(FACES3);
+    const single = { target: z.string().min(1), face };
+    const write = {
+      ...projectParameters(z),
+      previewOnly: z.boolean().optional(),
+      expectedTextureVersion: z.string().min(1).optional().describe("\u63D0\u4EA4\u5FC5\u586B\uFF0C\u590D\u5236\u540C\u4E00\u8303\u56F4\u8BFB\u53D6\u6216\u9884\u89C8\u8FD4\u56DE\u7684 textureVersion\u3002")
+    };
+    const offset = z.number().int().nonnegative().optional();
+    const axis = z.number().finite();
+    return [{
+      name: "get_face_grid",
+      description: "\u6309\u9762\u5C40\u90E8\u4ECE\u5DE6\u4E0A\u5230\u53F3\u4E0B\u8BFB\u53D6\u771F\u5B9E\u7EB9\u7D20\u77E9\u9635\u3001\u8C03\u8272\u677F\u548C\u7EB9\u7406\u7248\u672C\uFF0C\u70B9\u53F7\u8868\u793A\u900F\u660E\u3002",
+      parameters: z.object({ ...projectParameters(z), ...single })
+    }, {
+      name: "paint_face_grid",
+      description: "\u6309\u9762\u5C40\u90E8\u7269\u7406\u7EB9\u7D20\u7ED8\u5236\u7B49\u5BBD\u5B57\u7B26\u77E9\u9635\uFF0Cx/y \u9ED8\u8BA4 0\uFF0C\u70B9\u53F7\u548C\u5168\u900F\u660E\u8272\u8DF3\u8FC7\u3002\u9ED8\u8BA4\u53EA\u9884\u89C8\uFF0C\u62D2\u7EDD\u5171\u4EAB\u8986\u76D6\u3002",
+      parameters: z.object({
+        ...write,
+        ...single,
+        x: offset,
+        y: offset,
+        rows: z.array(z.string().min(1).max(8192)).min(1).max(8192),
+        visualize: z.boolean().optional().describe("\u4EC5\u9884\u89C8\u65F6\u8FFD\u52A0\u5C40\u90E8\u7ED8\u5236\u524D\u3001\u540E\u4E24\u5F20 PNG\uFF0C\u6700\u591A 65536 \u7EB9\u7D20\u3002"),
+        palette: z.record(z.string(), z.string().regex(/^#[\da-f]{6}([\da-f]{2})?$/i))
+      })
+    }, {
+      name: "shade_model_base",
+      description: "\u5BF9\u6307\u5B9A\u65B9\u5757\u6216\u9AA8\u9ABC\uFF08\u9ED8\u8BA4\u9009\u533A\uFF09\u6309\u7F16\u8F91\u59FF\u6001\u4E16\u754C\u6CD5\u7EBF\u5206\u7EA7\u7740\u8272\uFF0Clight \u6307\u5411\u5149\u6E90\uFF0C\u4FDD\u7559\u900F\u660E\u5EA6\u3002\u9ED8\u8BA4\u53EA\u9884\u89C8\u3002",
+      parameters: z.object({
+        ...write,
+        targets: z.array(z.string().min(1)).min(1).max(500).optional(),
+        all: z.boolean().optional(),
+        faces: z.array(face).min(1).max(6).optional(),
+        light: z.tuple([axis, axis, axis]).optional(),
+        levels: z.number().int().min(2).max(8).optional(),
+        strength: z.number().min(0).max(1).optional()
+      })
+    }].map((tool) => ({ ...tool, execute: (args) => execute(tool.name, args) }));
+  }
+
+  // src/reference.js
+  var PREFIX = "data:image/png;base64,";
+  var MAX_BYTES = 8 * 1024 * 1024;
+  var MAX_URL = PREFIX.length + Math.ceil(MAX_BYTES / 3) * 4;
+  var MAX_PIXELS2 = 4 * 1024 * 1024;
+  var LEGEND = { overlap: [128, 141, 160], missing: [255, 92, 108], extra: [52, 192, 255] };
+  var projectIds = /* @__PURE__ */ new WeakMap();
+  var masks = /* @__PURE__ */ new Map();
+  var loading;
+  function resetReferences() {
+    masks.clear();
+    loading?.abort();
+  }
+  function project3() {
+    if (typeof Project === "undefined" || !Project) throw modelError("NO_ACTIVE_PROJECT", "\u8BF7\u5148\u6253\u5F00\u6A21\u578B\u3002");
+    return Project;
+  }
+  function invalid() {
+    throw modelError("INVALID_REFERENCE_PNG", "\u8BF7\u63D0\u4F9B\u6709\u6548\u7684\u9759\u6001 PNG\uFF1B\u4E0D\u652F\u6301\u8DEF\u5F84\u3001\u8FDC\u7A0B URL \u6216\u52A8\u56FE\u3002");
+  }
+  function checkSize(bytes) {
+    if (bytes > MAX_BYTES) throw modelError("REFERENCE_TOO_LARGE", "PNG \u6587\u4EF6\u4E0D\u80FD\u8D85\u8FC7 8 MiB\u3002");
+  }
+  function fromUrl(url) {
+    if (typeof url !== "string" || !url.startsWith(PREFIX)) invalid();
+    checkSize(Math.floor((url.length - PREFIX.length) / 4) * 3 - (url.endsWith("==") ? 2 : url.endsWith("=") ? 1 : 0));
+    const encoded = url.slice(PREFIX.length);
+    if (encoded.length % 4 || /[^a-zA-Z0-9+/=]/.test(encoded)) invalid();
+    let binary;
+    try {
+      binary = atob(encoded);
+    } catch {
+      invalid();
+    }
+    checkSize(binary.length);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+  async function pickBytes(signal) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png";
+    const file = await new Promise((resolve2, reject) => {
+      const cancel = () => reject(modelError("REFERENCE_CANCELLED", "\u5DF2\u53D6\u6D88\u9009\u62E9\u53C2\u8003\u56FE\u3002"));
+      input.oncancel = cancel;
+      input.onchange = () => input.files[0] ? resolve2(input.files[0]) : cancel();
+      signal.addEventListener("abort", cancel, { once: true });
+      input.click();
+    });
+    checkSize(file.size);
+    return new Uint8Array(await file.arrayBuffer());
+  }
+  function staticPng(bytes) {
+    checkSize(bytes.length);
+    const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    if (bytes.length < 45 || data.getUint32(0) !== 2303741511 || data.getUint32(4) !== 218765834 || data.getUint32(8) !== 13 || data.getUint32(12) !== 1229472850) invalid();
+    const width = data.getUint32(16), height = data.getUint32(20);
+    if (!width || !height) invalid();
+    if (width > 4096 || height > 4096 || width * height > MAX_PIXELS2) {
+      throw modelError("REFERENCE_TOO_LARGE", "\u53C2\u8003\u56FE\u5355\u8FB9\u6700\u591A 4096\uFF0C\u603B\u50CF\u7D20\u6700\u591A 4194304\u3002");
+    }
+    const parts = [bytes.subarray(0, 33)];
+    let hasData = false;
+    for (let i = 33; i + 12 <= bytes.length; ) {
+      const end = i + 12 + data.getUint32(i);
+      if (end > bytes.length || parts.length > 4096) invalid();
+      const type = String.fromCharCode(...bytes.subarray(i + 4, i + 8));
+      if (type === "IEND") {
+        if (!hasData || end !== bytes.length || end !== i + 12) invalid();
+        parts.push(bytes.subarray(i, end));
+        return { width, height, blob: new Blob(parts, { type: "image/png" }) };
+      }
+      if (["IDAT", "PLTE", "tRNS"].includes(type)) {
+        if (type === "IDAT") hasData = true;
+        parts.push(bytes.subarray(i, end));
+      } else if (!/^[a-z][a-zA-Z]{3}$/.test(type) || ["acTL", "fcTL", "fdAT"].includes(type)) invalid();
+      i = end;
+    }
+    invalid();
+  }
+  function context(width, height) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw modelError("REFERENCE_CANVAS_UNAVAILABLE", "\u65E0\u6CD5\u521B\u5EFA\u8F6E\u5ED3\u753B\u5E03\u3002");
+    return ctx;
+  }
+  async function decode(bytes) {
+    const { width, height, blob } = staticPng(bytes);
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(blob, { imageOrientation: "none" });
+    } catch {
+      invalid();
+    }
+    try {
+      if (bitmap.width !== width || bitmap.height !== height) invalid();
+      const ctx = context(width, height);
+      ctx.drawImage(bitmap, 0, 0);
+      return ctx.getImageData(0, 0, width, height);
+    } finally {
+      bitmap.close();
+    }
+  }
+  function silhouette({ width, height, data }, alphaThreshold, background, tolerance = 0) {
+    const mask = new Uint8Array(width * height);
+    let left = width, top = height, right = -1, bottom = -1, pixels = 0;
+    for (let i = 0; i < mask.length; i++) {
+      const p = i * 4;
+      if (data[p + 3] < alphaThreshold) continue;
+      if (background && Math.abs(data[p] - background[0]) <= tolerance && Math.abs(data[p + 1] - background[1]) <= tolerance && Math.abs(data[p + 2] - background[2]) <= tolerance) continue;
+      const x = i % width, y = Math.floor(i / width);
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+      mask[i] = 1;
+      pixels++;
+    }
+    if (!pixels) throw modelError("EMPTY_SILHOUETTE", "\u672A\u63D0\u53D6\u5230\u524D\u666F\uFF0C\u8BF7\u68C0\u67E5\u900F\u660E\u5EA6\u3001\u80CC\u666F\u8272\u3001\u5BB9\u5DEE\u548C\u76F8\u673A\u3002\u767D\u53D1\u767D\u5E95\u5EFA\u8BAE\u6539\u7528\u900F\u660E PNG\u3002");
+    return { mask, width, height, pixels, bounds: [left, top, right, bottom] };
+  }
+  async function setReference({ dataUrl, pickFile, alphaThreshold = 128, background, backgroundTolerance = 12 }, ctx) {
+    const owner = project3();
+    if (dataUrl !== void 0 === (pickFile === true)) invalid();
+    if (loading) throw modelError("REFERENCE_BUSY", "\u6B63\u5728\u8BFB\u53D6\u53E6\u4E00\u5F20\u53C2\u8003\u56FE\u3002");
+    const controller = new AbortController();
+    loading = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12e4), ...ctx?.signal ? [ctx.signal] : []]);
+    try {
+      signal.throwIfAborted();
+      const image = await decode(pickFile ? await pickBytes(signal) : fromUrl(dataUrl));
+      signal.throwIfAborted();
+      if (project3() !== owner) throw modelError("REFERENCE_PROJECT_CHANGED", "\u8BFB\u53D6\u671F\u95F4\u5DE5\u7A0B\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u8BBE\u7F6E\u53C2\u8003\u56FE\u3002");
+      const warnings = [];
+      let rgb = background?.slice(1).match(/../g).map((hex) => parseInt(hex, 16));
+      if (!rgb && !image.data.some((value, i) => i % 4 === 3 && value < alphaThreshold)) {
+        rgb = Array.from(image.data.slice(0, 3));
+        warnings.push("\u672A\u68C0\u6D4B\u5230\u900F\u660E\u80CC\u666F\uFF0C\u6309\u5DE6\u4E0A\u89D2\u989C\u8272\u53BB\u5E95\uFF0C\u8BF7\u786E\u8BA4\u8BE5\u50CF\u7D20\u5C5E\u4E8E\u80CC\u666F\u3002");
+      }
+      if (rgb && Math.min(...rgb) >= 220) warnings.push("\u767D\u53D1\u767D\u5E95\u7B49\u6D45\u8272\u524D\u666F\u53EF\u80FD\u88AB\u53BB\u9664\uFF0C\u5EFA\u8BAE\u4F7F\u7528\u900F\u660E PNG\u3002");
+      const { mask, ...info } = silhouette(image, alphaThreshold, rgb, backgroundTolerance);
+      const referenceId = `reference-${crypto.randomUUID()}`;
+      const metadata = { ...info, referenceId, alphaThreshold, backgroundRgb: rgb ?? null, backgroundTolerance, warnings };
+      masks.delete(projectIds.get(owner));
+      if (masks.size >= 4) masks.delete(masks.keys().next().value);
+      projectIds.set(owner, referenceId);
+      masks.set(referenceId, { mask, ...metadata });
+      return metadata;
+    } finally {
+      loading = void 0;
+    }
+  }
+  function lookup2(id) {
+    const current = projectIds.get(project3());
+    if (id !== void 0 && (id !== current || !masks.has(id))) throw modelError("REFERENCE_NOT_FOUND", "\u53C2\u8003\u56FE\u4E0D\u5C5E\u4E8E\u5F53\u524D\u5DE5\u7A0B\u6216\u5DF2\u5931\u6548\u3002");
+    return masks.get(current);
+  }
+  function normalize({ bounds: [x, y, right, bottom], width, mask }, size) {
+    const w = right - x + 1, h = bottom - y + 1;
+    const scale = size / Math.max(w, h);
+    const cols = Math.max(1, Math.round(w * scale)), rows = Math.max(1, Math.round(h * scale));
+    const dx = Math.floor((size - cols) / 2), dy = Math.floor((size - rows) / 2);
+    const out = new Uint8Array(size * size);
+    for (let row = 0; row < rows; row++) {
+      const source = (y + Math.floor((row + 0.5) * h / rows)) * width + x;
+      for (let col = 0; col < cols; col++) {
+        out[(row + dy) * size + dx + col] = mask[source + Math.floor((col + 0.5) * w / cols)];
+      }
+    }
+    if (!out.includes(1)) throw modelError("EMPTY_SILHOUETTE", "\u5F52\u4E00\u5316\u540E\u8F6E\u5ED3\u4E3A\u7A7A\uFF0C\u8BF7\u653E\u5927 size \u6216\u88C1\u526A\u53C2\u8003\u56FE\u3002");
+    return out;
+  }
+  function compare({ referenceId, targets, includeChildren, size = 512, view = "front", customView, projection, fov, pose: pose4 }) {
+    const reference = lookup2(referenceId);
+    if (!reference) throw modelError("REFERENCE_NOT_FOUND", "\u8BF7\u5148\u4E3A\u5F53\u524D\u5DE5\u7A0B\u8BBE\u7F6E\u53C2\u8003\u56FE\u3002");
+    const cubes = resolveCubes(targets, { includeChildren });
+    const { cells, framing } = renderComponent(cubes, {
+      view,
+      customView,
+      projection,
+      fov,
+      pose: pose4,
+      layout: "single",
+      contextMode: "isolate",
+      transparent: true,
+      width: size,
+      height: size
+    }, { captureCells: true });
+    const model = silhouette(cells[0].canvas.getContext("2d").getImageData(0, 0, size, size), reference.alphaThreshold);
+    const expected = normalize(reference, size), actual = normalize(model, size);
+    const ctx = context(size, size);
+    const heatmap = ctx.createImageData(size, size);
+    let intersectionPixels = 0, missingPixels = 0, extraPixels = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (!expected[i] && !actual[i]) continue;
+      if (expected[i] && actual[i]) intersectionPixels++;
+      else if (expected[i]) missingPixels++;
+      else extraPixels++;
+      heatmap.data.set(expected[i] ? actual[i] ? LEGEND.overlap : LEGEND.missing : LEGEND.extra, 4 * i);
+      heatmap.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(heatmap, 0, 0);
+    const url = ctx.canvas.toDataURL("image/png");
+    if (!url.startsWith(PREFIX)) throw modelError("REFERENCE_PNG_FAILED", "\u65E0\u6CD5\u751F\u6210 PNG \u70ED\u56FE\u3002");
+    const unionPixels = intersectionPixels + missingPixels + extraPixels;
+    const warnings = [...reference.warnings];
+    if (model.bounds.some((value, i) => value === (i < 2 ? 0 : size - 1))) warnings.push("\u6A21\u578B\u8F6E\u5ED3\u89E6\u53CA\u753B\u5E45\u8FB9\u7F18\uFF0C\u8BF7\u68C0\u67E5\u673A\u4F4D\u88C1\u5207\u3002");
+    const report = {
+      referenceId: reference.referenceId,
+      targetIds: cubes.map((cube) => cube.uuid),
+      framing,
+      pose: pose4 || "viewport",
+      normalization: "centered_aspect_fit",
+      size,
+      referenceBounds: reference.bounds,
+      modelBounds: model.bounds,
+      iou: intersectionPixels / unionPixels,
+      intersectionPixels,
+      unionPixels,
+      missingPixels,
+      extraPixels,
+      missingFractionOfReference: missingPixels / (intersectionPixels + missingPixels),
+      extraFractionOfModel: extraPixels / (intersectionPixels + extraPixels),
+      legend: LEGEND,
+      warnings
+    };
+    return { content: [{ type: "text", text: JSON.stringify(report) }, { type: "image", mimeType: "image/png", data: url.slice(PREFIX.length) }] };
+  }
+  function referenceTools(z) {
+    const preview2 = previewTools(z).find((tool) => tool.name === "preview_component");
+    const { targets, includeChildren, view, customView, projection, fov, pose: pose4 } = preview2.parameters.shape;
+    const referenceId = z.string().min(1).max(128).optional();
+    return [
+      {
+        name: "set_model_reference",
+        description: "\u4E3A\u5F53\u524D\u5DE5\u7A0B\u6682\u5B58\u4E00\u4E2A\u53C2\u8003\u8F6E\u5ED3\u3002\u4E8C\u9009\u4E00\uFF1A\u9759\u6001 PNG dataUrl \u6216 pickFile:true \u7531\u4F5C\u8005\u9009\u56FE\u3002\u9650 8 MiB\u3001\u5355\u8FB9 4096\u30014194304 \u50CF\u7D20\u3002\u4F18\u5148\u900F\u660E\u56FE\uFF1B\u4E0D\u900F\u660E\u56FE\u9ED8\u8BA4\u4EE5\u5DE6\u4E0A\u89D2\u989C\u8272\u53BB\u5E95\u3002",
+        parameters: z.object({
+          dataUrl: z.string().max(MAX_URL).startsWith(PREFIX).optional(),
+          pickFile: z.literal(true).optional(),
+          alphaThreshold: z.number().int().min(1).max(255).optional().describe("\u53C2\u8003\u56FE\u548C\u6A21\u578B\u5747\u4FDD\u7559 alpha \u2265 \u6B64\u503C\u7684\u50CF\u7D20\uFF0C\u9ED8\u8BA4 128\u3002"),
+          background: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+          backgroundTolerance: z.number().int().min(0).max(255).optional().describe("\u53C2\u8003\u56FE\u53BB\u5E95\u5404 RGB \u901A\u9053\u5BB9\u5DEE\uFF0C\u9ED8\u8BA4 12\u3002")
+        }).strict(),
+        execute: setReference
+      },
+      {
+        name: "compare_model_reference",
+        description: "\u9694\u79BB targets \u6216\u5F53\u524D\u9009\u62E9\u5E76\u6309\u6307\u5B9A\u89C6\u89D2\u79BB\u5C4F\u6E32\u67D3\u3002\u8F6E\u5ED3\u5404\u81EA\u88C1\u8FB9\u540E\u7B49\u6BD4\u5C45\u4E2D\uFF0C\u6BD4\u8F83\u5F62\u72B6\u800C\u975E\u7EDD\u5BF9\u5927\u5C0F\u3001\u4F4D\u7F6E\u6216\u914D\u8272\u3002\u8FD4\u56DE IoU \u548C PNG \u70ED\u56FE\uFF1A\u7EA2\u7F3A\u5931\u3001\u84DD\u591A\u51FA\u3001\u7070\u91CD\u5408\u3002",
+        parameters: z.object({
+          referenceId,
+          targets,
+          includeChildren,
+          view,
+          customView,
+          projection,
+          fov,
+          pose: pose4,
+          size: z.number().int().min(64).max(1024).optional()
+        }).strict(),
+        execute: compare
+      },
+      {
+        name: "clear_model_reference",
+        description: "\u6E05\u9664\u5F53\u524D\u5DE5\u7A0B\u7684\u53C2\u8003\u8F6E\u5ED3\uFF0C\u4E0D\u4FEE\u6539\u6A21\u578B\u3002",
+        parameters: z.object({ referenceId }).strict(),
+        execute({ referenceId: referenceId2 }) {
+          const ref = lookup2(referenceId2);
+          return { cleared: !!ref && masks.delete(ref.referenceId) };
+        }
+      }
+    ];
+  }
+
+  // src/review.js
+  var reviews = /* @__PURE__ */ new Map();
+  var lifetime = 10 * 60 * 1e3;
+  var views = ["front", "back", "left", "right", "top", "bottom", "iso_front_left", "iso_front_right", "iso_bottom_left"];
+  var active2;
+  var listening = false;
+  function finish(record, status, feedback = "") {
+    if (record.status !== "pending") return;
+    Object.assign(record, { status, feedback, finishedAt: Date.now() });
+    if (active2?.record !== record) return;
+    const { dialog: dialog2, timer, panel: panel3 } = active2;
+    active2 = void 0;
+    clearTimeout(timer);
+    panel3.remove();
+    dialog2.hide();
+  }
+  function invalidate(record) {
+    if (record.status === "approved") record.status = "stale";
+    else if (record.status === "pending") finish(record, "stale");
+  }
+  function leaveProject() {
+    reviews.forEach(invalidate);
+  }
+  function refresh() {
+    const state = projectState();
+    for (const record of reviews.values()) {
+      if (record.projectId !== state.projectId || record.revision !== state.revision) invalidate(record);
+      else if (record.status === "pending") {
+        if (Date.now() >= record.expiresAt) finish(record, "expired");
+        else if (!active2?.panel.isConnected) finish(record, "closed");
+      }
+    }
+    return state;
+  }
+  function resetReviews() {
+    if (active2) finish(active2.record, "closed");
+    reviews.clear();
+    if (listening) {
+      Blockbench.removeListener("unselect_project", leaveProject);
+      Blockbench.removeListener("select_project", leaveProject);
+      listening = false;
+    }
+  }
+  function getReview({ id }) {
+    const state = refresh();
+    const snapshot2 = (record) => ({
+      ...record,
+      targets: [...record.targets],
+      views: [...record.views],
+      approved: record.status === "approved",
+      currentProjectId: state.projectId,
+      currentRevision: state.revision
+    });
+    if (!id) return { reviews: Array.from(reviews.values(), snapshot2).reverse() };
+    if (!reviews.has(id)) throw modelError("REVIEW_NOT_FOUND", "\u627E\u4E0D\u5230\u8BE5\u5BA1\u67E5\u8BB0\u5F55\uFF0C\u8BF7\u67E5\u8BE2\u8FD1\u671F\u8BB0\u5F55\u3002");
+    return snapshot2(reviews.get(id));
+  }
+  function showCard(record, image) {
+    const panel3 = document.createElement("div");
+    panel3.style.cssText = "display:grid;gap:8px;max-height:70vh;overflow:auto;overflow-wrap:anywhere";
+    function add2(tag, text) {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      panel3.append(node);
+      return node;
+    }
+    add2("strong", record.title);
+    add2("small", `\u5DE5\u7A0B ${record.projectId} \xB7 \u4FEE\u8BA2 ${record.revision} \xB7 \u4EC5\u5BA1\u67E5\u4EE5\u4E0B ${record.cubeCount} \u4E2A\u65B9\u5757\uFF08\u7F16\u8F91\u59FF\u6001\uFF09`);
+    add2("small", record.targets.join("\u3001"));
+    const preview2 = add2("img", "");
+    preview2.alt = record.views.join(" / ");
+    preview2.style.cssText = "display:block;width:100%;max-height:41vh;object-fit:contain";
+    preview2.src = image;
+    add2("p", record.question).style.whiteSpace = "pre-wrap";
+    const input = add2("textarea", "");
+    input.placeholder = "\u4F5C\u8005\u53CD\u9988\uFF08\u53EF\u9009\uFF0C\u6700\u591A 2000 \u5B57\uFF09";
+    input.maxLength = 2e3;
+    input.rows = 3;
+    const actions2 = add2("div", "");
+    actions2.style.cssText = "display:flex;gap:8px;justify-content:flex-end";
+    for (const [status, label] of [["rework", "\u8FD4\u5DE5"], ["approved", "\u6279\u51C6\u6B64\u4FEE\u8BA2"]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("click", (event) => {
+        if (!event.isTrusted || active2?.record !== record || !button.isConnected) return;
+        refresh();
+        if (record.status !== "pending" || !preview2.complete || !preview2.naturalWidth) return;
+        finish(record, status, input.value.trim().slice(0, 2e3));
+      });
+      actions2.append(button);
+    }
+    const close = () => finish(record, "closed");
+    const dialog2 = new Dialog("ysm_model_review", {
+      title: "YSM \xB7 \u4F5C\u8005\u5BA1\u67E5\uFF0810 \u5206\u949F\u5185\u6709\u6548\uFF09",
+      width: 680,
+      lines: [],
+      buttons: ["\u5173\u95ED"],
+      confirmIndex: 0,
+      cancelIndex: 0,
+      onConfirm: close,
+      onCancel: close,
+      onButton: close
+    });
+    dialog2.show();
+    const content = dialog2.object?.querySelector(".dialog_content");
+    if (!content) {
+      dialog2.hide();
+      throw modelError("REVIEW_UI_UNAVAILABLE", "\u65E0\u6CD5\u6253\u5F00 Blockbench \u5BA1\u67E5\u5361\u7247\u3002");
+    }
+    content.replaceChildren(panel3);
+    active2 = { record, panel: panel3, dialog: dialog2, timer: setTimeout(() => finish(record, "expired"), lifetime) };
+  }
+  function requestReview(args) {
+    refresh();
+    const { projectId, revision } = checkProject(args);
+    if (active2) throw modelError("REVIEW_PENDING", "\u5DF2\u6709\u5F85\u5BA1\u5361\u7247\uFF0C\u8BF7\u5148\u7B49\u5F85\u4F5C\u8005\u5904\u7406\u3002", { id: active2.record.id });
+    if (typeof Dialog !== "function" || typeof document === "undefined") {
+      throw modelError("REVIEW_UI_UNAVAILABLE", "\u9700\u8981 Blockbench \u539F\u751F\u5BF9\u8BDD\u6846\u3002");
+    }
+    const { title, question, targets, views: views2 = ["front", "right", "iso_front_right"] } = args;
+    if (new Set(views2).size !== views2.length) throw modelError("INVALID_PARAMETERS", "\u8BF7\u6307\u5B9A\u4E0D\u540C\u89C6\u89D2\u3002");
+    const cubes = resolveCubes(targets);
+    if (!cubes.length || cubes.length > 512) throw modelError("REVIEW_TARGET_LIMIT", "\u4E00\u6B21\u5BA1\u67E5\u9700\u8981 1 \u81F3 512 \u4E2A\u65B9\u5757\u3002");
+    const { image } = renderComponent(cubes, { views: views2, columns: 2, width: 320, height: 320, pose: "edit", contextMode: "isolate" });
+    checkProject({ projectId, expectedRevision: revision });
+    if (!listening) {
+      Blockbench.on("unselect_project", leaveProject);
+      Blockbench.on("select_project", leaveProject);
+      listening = true;
+    }
+    const createdAt = Date.now();
+    const record = {
+      id: `review-${crypto.randomUUID()}`,
+      projectId,
+      revision,
+      title,
+      question,
+      targets: [...targets],
+      views: [...views2],
+      cubeCount: cubes.length,
+      createdAt,
+      expiresAt: createdAt + lifetime,
+      status: "pending",
+      feedback: ""
+    };
+    showCard(record, image);
+    reviews.set(record.id, record);
+    if (reviews.size > 20) reviews.delete(reviews.keys().next().value);
+    return getReview(record);
+  }
+  function reviewTools(z) {
+    const text = (max) => z.string().trim().min(1).max(max);
+    return [{
+      name: "request_model_review",
+      description: "\u5BF9\u6307\u5B9A\u65B9\u5757\u6216\u9AA8\u9ABC\u6253\u5F00\u4F5C\u8005\u5BA1\u67E5\u5361\u7247\u3002\u4E0D\u4F1A\u81EA\u52A8\u6279\u51C6\uFF1B\u7528\u8FD4\u56DE\u7684 id \u67E5\u8BE2\u53CD\u9988\u3002",
+      parameters: z.object({
+        ...projectParameters(z),
+        targets: z.array(text(128)).min(1).max(32),
+        title: text(100),
+        question: text(500),
+        views: z.array(z.enum(views)).min(2).max(4).optional()
+      }).strict(),
+      execute: requestReview
+    }, {
+      name: "get_model_review",
+      description: "\u6309 id \u67E5\u8BE2\u4F5C\u8005\u53CD\u9988\uFF0C\u7701\u7565 id \u8FD4\u56DE\u6700\u8FD1 20 \u6761\u3002\u4EC5 approved \u4E3A true \u8868\u793A\u5F53\u524D\u5DE5\u7A0B\u4FEE\u8BA2\u5DF2\u83B7\u6279\u51C6\u3002",
+      parameters: z.object({ id: text(80).optional() }).strict(),
+      execute: getReview
+    }];
+  }
+
+  // src/rig.js
+  var defaults = { body: "Body", head: "Head", leftArm: "LeftArm", rightArm: "RightArm", leftLeg: "LeftLeg", rightLeg: "RightLeg" };
+  var pose3 = { pose: "edit", includeInflate: true };
+  function resolveRoles(map) {
+    const bones = /* @__PURE__ */ new Map();
+    const issues = [];
+    for (const [role, target] of Object.entries(map)) {
+      const byId = Group.all.find((group) => group.uuid === target);
+      const matches2 = byId ? [byId] : Group.all.filter((group) => group.name === target);
+      if (!matches2.length) {
+        issues.push({ code: "MISSING_BONE", role, target, suggestion: "\u68C0\u67E5\u9AA8\u540D\u5927\u5C0F\u5199\uFF0C\u6216\u5728 boneMap \u4E2D\u6307\u5B9A\u73B0\u6709\u7EC4 UUID\u3002" });
+        continue;
+      }
+      const bone = matches2[0];
+      const duplicates = Group.all.filter((group) => group.name.toLowerCase() === bone.name.toLowerCase());
+      if (duplicates.length > 1) {
+        issues.push({
+          code: "AMBIGUOUS_BONE",
+          role,
+          target,
+          candidates: duplicates.map((group) => group.uuid),
+          suggestion: "\u52A8\u753B\u5BFC\u51FA\u6309\u540D\u79F0\u7ED1\u5B9A\uFF0C\u8BF7\u786E\u4FDD\u9AA8\u540D\u5FFD\u7565\u5927\u5C0F\u5199\u540E\u4ECD\u552F\u4E00\u3002"
+        });
+        if (!byId) continue;
+      }
+      if (bones.has(bone)) {
+        issues.push({ code: "REUSED_BONE", role, target, otherRole: bones.get(bone), suggestion: "\u4E0D\u540C\u89D2\u8272\u5E94\u6620\u5C04\u81F3\u4E0D\u540C\u7EC4\u3002" });
+        continue;
+      }
+      bones.set(bone, role);
+    }
+    return { bones, issues };
+  }
+  function closestPoint(cube, pivot) {
+    const { vertices, localVertices, matrix, faces, rank } = geometryForSpec(cube, cube.parent, pose3);
+    if (rank < 2 || !matrix.determinant()) return;
+    const local = pivot.clone().applyMatrix4(matrix.clone().invert());
+    if (new THREE.Box3().setFromPoints(localVertices).containsPoint(local)) return pivot.clone();
+    let nearest;
+    for (const face of faces) {
+      if (!face.area) continue;
+      const [a, b, c, d] = face.vertices.map((index) => vertices[index]);
+      for (const triangle of [new THREE.Triangle(a, b, d), new THREE.Triangle(b, c, d)]) {
+        const point = triangle.closestPointToPoint(pivot, new THREE.Vector3());
+        if (!nearest || point.distanceToSquared(pivot) < nearest.distanceToSquared(pivot)) nearest = point;
+      }
+    }
+    return nearest;
+  }
+  function audit({ boneMap, tolerance = 0.5, ...guard }) {
+    const state = checkProject(guard);
+    if (!Format.bone_rig) throw modelError("UNSUPPORTED_RIG", "\u5F53\u524D\u683C\u5F0F\u4E0D\u652F\u6301\u9AA8\u67B6\u3002");
+    const { bones, issues } = resolveRoles({ ...defaults, ...boneMap });
+    const joints = [];
+    for (const [group, role] of bones) {
+      let visit = function(node) {
+        if (node instanceof Group) {
+          if (!bones.has(node)) node.children.forEach(visit);
+          return;
+        }
+        if (!(node instanceof Cube)) return;
+        const point = closestPoint(node, pivot);
+        if (!point) return;
+        joint.sampledCubes++;
+        const distance = point.distanceTo(pivot);
+        if (!joint.nearest || distance < joint.nearest.distance) {
+          joint.nearest = { cube: node.uuid, name: node.name, worldPoint: point.toArray(), distance };
+        }
+      };
+      const pivot = new THREE.Vector3().setFromMatrixPosition(parentMatrix(group, pose3));
+      const joint = {
+        role,
+        name: group.name,
+        uuid: group.uuid,
+        parent: group.parent?.uuid ?? null,
+        worldPivot: pivot.toArray(),
+        sampledCubes: 0,
+        nearest: null
+      };
+      joints.push(joint);
+      if (!joint.worldPivot.every(Number.isFinite)) throw modelError("INVALID_PIVOT", "\u9AA8\u9ABC\u67A2\u8F74\u5750\u6807\u65E0\u6548\u3002", { role, uuid: group.uuid });
+      group.children.forEach(visit);
+      if (!joint.nearest) {
+        issues.push({ code: "NO_CUBE_EVIDENCE", role, uuid: group.uuid, suggestion: "\u8BE5\u7EC4\u65E0\u53EF\u6D4B\u65B9\u5757\uFF1B\u63A7\u5236\u9AA8\u6216\u7F51\u683C\u7EC4\u9700\u4EBA\u5DE5\u590D\u6838\u3002" });
+      } else if (joint.nearest.distance > tolerance + 1e-8) {
+        issues.push({
+          code: "PIVOT_OFFSET",
+          role,
+          uuid: group.uuid,
+          distance: joint.nearest.distance,
+          tolerance,
+          suggestion: "\u68C0\u67E5\u67A2\u8F74\u4E0E\u6700\u8FD1\u65B9\u5757\u7684\u4E16\u754C\u5750\u6807\uFF1B\u82E5\u4E3A\u6709\u610F\u5916\u7F6E\u7684\u65CB\u8F6C\u4E2D\u5FC3\uFF0C\u53EF\u5FFD\u7565\u3002"
+        });
+      }
+    }
+    return {
+      ...state,
+      pose: "edit",
+      tolerance,
+      joints,
+      issues,
+      scope: "\u7F16\u8F91\u59FF\u6001\u4E0B\u67A2\u8F74\u5230\u672C\u7EC4\u53CA\u5B50\u7EC4\u65B9\u5757\u5B9E\u4F53\u7684\u6700\u77ED\u4E16\u754C\u8DDD\u79BB\uFF08\u542B\u81A8\u80C0\uFF0C\u6392\u9664\u5176\u4ED6\u5DF2\u6620\u5C04\u9AA8\u9ABC\u5B50\u6811\uFF09\uFF1B\u975E\u52A8\u753B\u78B0\u649E\u68C0\u6D4B\u3002"
+    };
+  }
+  var templates = {
+    idle: { length: 3, rotations: {
+      body: [[0, 0, 0], [-1, 0, 0], [-2, 0, 0], [-1, 0, 0], [0, 0, 0]],
+      head: [[0, 0, 0], [0, 1, 0], [1.5, 0, 0], [1, -1, 0], [0, 0, 0]]
+    } },
+    walk: { length: 1, rotations: {
+      leftArm: [[-22, 0, 2], [0, 0, 3], [22, 0, 2], [0, 0, 3], [-22, 0, 2]],
+      rightArm: [[22, 0, -2], [0, 0, -3], [-22, 0, -2], [0, 0, -3], [22, 0, -2]],
+      leftLeg: [[28, 0, 0], [0, 0, 0], [-28, 0, 0], [0, 0, 0], [28, 0, 0]],
+      rightLeg: [[-28, 0, 0], [0, 0, 0], [28, 0, 0], [0, 0, 0], [-28, 0, 0]]
+    } }
+  };
+  function commit(plan, bones, state) {
+    const project4 = Project;
+    const undo = Undo;
+    const animations = Animator.animations;
+    if (undo.current_save || globalThis.Transformer?.dragging || globalThis.Painter?.painting) {
+      throw modelError("EDIT_IN_PROGRESS", "\u8BF7\u5148\u7ED3\u675F\u5F53\u524D\u7F16\u8F91\u3002");
+    }
+    if (!Format.animation_mode) throw modelError("UNSUPPORTED_ANIMATION", "\u5F53\u524D\u683C\u5F0F\u4E0D\u652F\u6301\u52A8\u753B\u3002");
+    const animation = new Animation({ name: plan.name, loop: plan.loop, length: plan.length });
+    for (const bone of bones.keys()) {
+      const animator = animation.getBoneAnimator(bone);
+      for (const { time, rotation: [x, y, z] } of plan.tracks.find((track) => track.uuid === bone.uuid).frames) {
+        if (!animator?.addKeyframe({ channel: "rotation", time, interpolation: "linear", data_points: [{ x, y, z }] })) {
+          throw modelError("KEYFRAME_FAILED", `\u65E0\u6CD5\u521B\u5EFA ${bone.name} \u65CB\u8F6C\u5E27\u3002`);
+        }
+      }
+    }
+    const history = undo.history.slice();
+    const index = undo.index;
+    const saved = project4.saved;
+    const guard = { projectId: state.projectId, expectedRevision: state.revision };
+    checkProject(guard);
+    try {
+      undo.initEdit({ animations: [] });
+      checkProject(guard);
+      animation.add(false);
+      checkProject(guard);
+      if (!animations.includes(animation) || animation.name !== plan.name) {
+        throw modelError("ANIMATION_ADD_FAILED", "\u539F\u751F\u52A8\u753B\u672A\u6309\u6307\u5B9A\u540D\u79F0\u52A0\u5165\u5DE5\u7A0B\u3002");
+      }
+      if (!undo.finishEdit("Generate YSM motion", { animations: [animation] })) {
+        throw modelError("UNDO_COMMIT_FAILED", "Blockbench \u672A\u751F\u6210\u52A8\u753B\u64A4\u9500\u8BB0\u5F55\u3002");
+      }
+    } catch (error) {
+      const position = animations.indexOf(animation);
+      if (position !== -1) animations.splice(position, 1);
+      undo.history.splice(0, undo.history.length, ...history);
+      undo.index = index;
+      project4.saved = saved;
+      if (undo.current_save) undo.cancelEdit(false);
+      throw error;
+    }
+    return animation.uuid;
+  }
+  function generate({ template, name: name2, boneMap, previewOnly = true, projectId, expectedRevision }) {
+    if (!previewOnly && (!projectId || expectedRevision === void 0)) {
+      throw modelError("PROJECT_GUARD_REQUIRED", "\u63D0\u4EA4\u9700\u8981 projectId \u548C expectedRevision\u3002");
+    }
+    const state = checkProject({ projectId, expectedRevision, modes: ["edit", "animate"] });
+    const { length, rotations } = templates[template];
+    const roles = Object.keys(rotations);
+    const missing = roles.filter((role) => !boneMap[role]);
+    if (missing.length) throw modelError("MISSING_MAPPING", "\u8BF7\u663E\u5F0F\u586B\u5199\u6A21\u677F\u6240\u9700\u9AA8\u540D\u3002", { missing });
+    const { bones, issues } = resolveRoles(Object.fromEntries(roles.map((role) => [role, boneMap[role]])));
+    if (issues.length) throw modelError(issues[0].code, "\u9AA8\u9ABC\u6620\u5C04\u4E0D\u53EF\u7528\u3002", issues);
+    if (Animator.animations.some((item) => item.name.toLowerCase() === name2.toLowerCase())) {
+      throw modelError("ANIMATION_EXISTS", "\u5DF2\u6709\u540C\u540D\u52A8\u753B\uFF0C\u8BF7\u4F7F\u7528\u65B0\u540D\u79F0\u3002", { name: name2 });
+    }
+    const tracks = Array.from(bones, ([bone, role]) => {
+      for (let node = bone; node instanceof Group; node = node.parent) {
+        if (node.locked) throw modelError("TARGET_LOCKED", `${node.name} \u5DF2\u9501\u5B9A\u3002`);
+      }
+      const values = rotations[role];
+      return { role, uuid: bone.uuid, name: bone.name, frames: values.map((rotation, i) => ({
+        time: length * i / (values.length - 1),
+        rotation: [...rotation]
+      })) };
+    });
+    const animation = { name: name2, template, length, loop: "loop", tracks };
+    if (!previewOnly) animation.uuid = commit(animation, bones, state);
+    return { ...projectState(), applied: !previewOnly, previewOnly, animation };
+  }
+  function rigTools(z) {
+    const boneMap = z.object(Object.fromEntries(Object.keys(defaults).map((role) => [role, z.string().min(1).optional()]))).strict();
+    return [
+      {
+        name: "audit_ysm_rig",
+        description: "\u6309\u89D2\u8272\u6620\u5C04\u68C0\u67E5\u9AA8\u7EC4\u7F3A\u5931\u3001\u91CD\u540D\u53CA\u65CB\u8F6C\u540E\u67A2\u8F74\u504F\u79FB\u3002\u9ED8\u8BA4 Body/Head/LeftArm/RightArm/LeftLeg/RightLeg\uFF0C\u53EF\u8986\u76D6\u4E3A\u51C6\u786E\u7EC4\u540D\u6216 UUID\u3002",
+        parameters: z.object({ ...projectParameters(z), boneMap: boneMap.optional(), tolerance: z.number().finite().nonnegative().optional() }),
+        execute: audit
+      },
+      {
+        name: "generate_ysm_motion",
+        description: "\u751F\u6210\u72EC\u7ACB\u5FAA\u73AF\u52A8\u4F5C\uFF0C\u9ED8\u8BA4\u4EC5\u9884\u89C8\u65F6\u95F4\uFF08\u79D2\uFF09\u4E0E\u5C40\u90E8\u65CB\u8F6C\uFF08\u5EA6\uFF09\u3002idle \u663E\u5F0F\u6620\u5C04 body/head\uFF0Cwalk \u6620\u5C04 leftArm/rightArm/leftLeg/rightLeg\uFF0C\u4F7F\u7528\u7EC4\u540D\u6216 UUID\u3002\u63D0\u4EA4\u9700\u8981\u5DE5\u7A0B\u4FEE\u8BA2\u53F7\uFF0C\u4E0D\u8986\u76D6\u5DF2\u6709\u52A8\u4F5C\u3002",
+        parameters: z.object({
+          ...projectParameters(z),
+          name: z.string().trim().min(1).max(128),
+          template: z.enum(["idle", "walk"]),
+          boneMap,
+          previewOnly: z.boolean().default(true)
+        }),
+        execute: generate
+      }
+    ];
+  }
+
+  // src/forms.js
+  var sides = [["west", "east"], ["down", "up"], ["north", "south"]];
+  var limit = 256;
+  function shell({ from, to, thickness, openFaces = [], name: name2 = "shell" }) {
+    const low = from.slice(), high = to.slice(), plans = [];
+    sides.forEach(([negative, positive2], axis) => {
+      const innerLow = from[axis] + (openFaces.includes(negative) ? 0 : thickness);
+      const innerHigh = to[axis] - (openFaces.includes(positive2) ? 0 : thickness);
+      if (innerLow >= innerHigh) throw modelError("INVALID_SIZE", "\u6263\u9664\u58C1\u539A\u540E\u5404\u8F74\u90FD\u5FC5\u987B\u7559\u6709\u7A7A\u8154\u3002");
+      if (!openFaces.includes(negative)) {
+        const end = high.slice();
+        end[axis] = innerLow;
+        plans.push({ name: `${name2}_${negative}`, from: low.slice(), to: end });
+      }
+      if (!openFaces.includes(positive2)) {
+        const start = low.slice();
+        start[axis] = innerHigh;
+        plans.push({ name: `${name2}_${positive2}`, from: start, to: high.slice() });
+      }
+      low[axis] = innerLow;
+      high[axis] = innerHigh;
+    });
+    return plans;
+  }
+  function array2({ count, mode, step, center, axis = "y", name: name2 }, source) {
+    let displacement;
+    if (mode === "linear") {
+      if (!step?.some(Boolean)) throw modelError("INVALID_STEP", "\u7EBF\u6027\u9635\u5217\u9700\u8981\u975E\u96F6 step\u3002");
+      displacement = (i) => step.map((value) => value * i);
+    } else {
+      if (!center) throw modelError("INVALID_CENTER", "\u73AF\u5F62\u9635\u5217\u9700\u8981 center\u3002");
+      const normal = new THREE.Vector3().setComponent("xyz".indexOf(axis), 1);
+      const pivot = new THREE.Vector3(...source.origin);
+      const offset = new THREE.Vector3(...source.from).lerp(new THREE.Vector3(...source.to), 0.5).sub(pivot).applyEuler(new THREE.Euler(...source.rotation.map(THREE.MathUtils.degToRad), globalThis.Format?.euler_order || "ZYX")).add(pivot).sub(new THREE.Vector3(...center));
+      if (offset.clone().cross(normal).length() < 1e-8) throw modelError("INVALID_RADIUS", "\u539F\u4EF6\u4E2D\u5FC3\u4E0D\u80FD\u4F4D\u4E8E\u9635\u5217\u8F74\u4E0A\u3002");
+      displacement = (i) => offset.clone().applyAxisAngle(normal, 2 * Math.PI * i / count).sub(offset).toArray();
+    }
+    return Array.from({ length: count - 1 }, (_, index) => {
+      const delta = displacement(index + 1);
+      const move = (point) => point.map((value, axis2) => value + delta[axis2]);
+      const faces = Object.fromEntries(Object.entries(source.faces).map(([key, face]) => [key, {
+        ...face.getUndoCopy?.() ?? face,
+        texture: face.texture,
+        uv: face.uv.slice()
+      }]));
+      return {
+        name: `${name2 ?? source.name}_${index + 2}`,
+        from: move(source.from),
+        to: move(source.to),
+        origin: move(source.origin),
+        rotation: source.rotation.slice(),
+        inflate: source.inflate,
+        stretch: source.stretch?.slice(),
+        rescale: source.rescale,
+        faces,
+        box_uv: source.box_uv,
+        uv_offset: source.uv_offset?.slice(),
+        mirror_uv: source.mirror_uv,
+        autouv: 0,
+        shade: source.shade,
+        color: source.color,
+        light_emission: source.light_emission,
+        render_order: source.render_order
+      };
+    });
+  }
+  function relief({ grid, origin = [0, 0, 0], cellSize = 1, depth = 1, name: name2 = "relief" }) {
+    const width = grid[0].length;
+    if (grid.some((row) => row.length !== width)) throw modelError("INVALID_GRID", "\u77E9\u9635\u5404\u884C\u5FC5\u987B\u7B49\u957F\u3002");
+    const plans = [];
+    let previous = /* @__PURE__ */ new Map();
+    for (const [y, row] of grid.entries()) {
+      const current = /* @__PURE__ */ new Map();
+      for (let x = 0; x < width; ) {
+        const start = x, value = row[x++];
+        while (row[x] === value) x++;
+        if (!value) continue;
+        const key = `${start}:${x}:${value}`;
+        let plan = previous.get(key);
+        if (!plan) {
+          plan = {
+            name: `${name2}_${plans.length + 1}`,
+            color: value - 1,
+            from: [origin[0] + start * cellSize, origin[1] + y * cellSize, origin[2]],
+            to: [origin[0] + x * cellSize, 0, origin[2] + depth]
+          };
+          plans.push(plan);
+        }
+        plan.to[1] = origin[1] + (y + 1) * cellSize;
+        current.set(key, plan);
+      }
+      previous = current;
+    }
+    return plans;
+  }
+  function generate2(type, args, build) {
+    const { projectId, expectedRevision, previewOnly = true } = args;
+    if (previewOnly === false && (!projectId || expectedRevision === void 0)) {
+      throw modelError("PROJECT_GUARD_REQUIRED", "\u5199\u64CD\u4F5C\u9700\u8981 projectId \u548C expectedRevision\u3002");
+    }
+    const state = checkProject({ projectId, expectedRevision, modes: ["edit"] });
+    const source = args.source ? resolveCube(args.source) : null;
+    const parent = source ? source.parent : args.parent && args.parent !== "root" ? resolveNode(args.parent) : "root";
+    if (parent !== "root" && !(parent instanceof Group && Group.all.includes(parent))) {
+      throw modelError("INVALID_PARENT", "\u7236\u7EA7\u5FC5\u987B\u662F\u5F53\u524D\u5DE5\u7A0B\u7684\u9AA8\u9ABC\u6216 root\u3002");
+    }
+    for (let node = source ?? parent; node && node !== "root"; node = node.parent) {
+      if (node.locked) throw modelError("TARGET_LOCKED", `${node.name} \u5DF2\u9501\u5B9A\u3002`);
+    }
+    const plans = build(args, source);
+    if (!plans.length || plans.length > limit) throw modelError("INVALID_COUNT", `\u6BCF\u6B21\u5FC5\u987B\u65B0\u589E 1 \u5230 ${limit} \u4E2A\u65B9\u5757\u3002`);
+    const detached = plans.map((spec) => {
+      if (!source) {
+        spec.origin = spec.from.map((value, axis) => (value + spec.to[axis]) / 2);
+        spec.autouv = 0;
+        spec.color ??= 0;
+        if (spec.from.some((value, axis) => value >= spec.to[axis])) throw modelError("INVALID_SIZE", "\u65B9\u5757\u5C3A\u5BF8\u5FC5\u987B\u4E3A\u6B63\u3002");
+      }
+      if (![...spec.from, ...spec.to, ...spec.origin].every(Number.isFinite)) throw modelError("INVALID_SIZE", "\u5750\u6807\u5FC5\u987B\u662F\u6709\u9650\u6570\u503C\u3002");
+      const cube = new Cube(spec);
+      assertBounds(cube, spec.from, spec.to);
+      return cube;
+    });
+    if (previewOnly === false) {
+      runTransaction(type, { projectId: state.projectId, expectedRevision: state.revision, outliner: true, operation: { type, ...args } }, (tx) => {
+        for (const cube of detached) {
+          tx.createCube(cube, parent);
+          assertBounds(cube, cube.from, cube.to);
+        }
+      });
+    }
+    const cubes = detached.map(({ name: name2, uuid, from, to, origin, rotation, color }) => ({
+      name: name2,
+      from: from.slice(),
+      to: to.slice(),
+      origin: origin.slice(),
+      rotation: rotation.slice(),
+      color,
+      ...previewOnly ? {} : { uuid }
+    }));
+    return {
+      ...checkProject(),
+      previewOnly,
+      applied: previewOnly === false,
+      count: cubes.length,
+      cubes,
+      parent: parent.uuid ?? "root",
+      texturePolicy: source ? "shared_source_uv" : "graybox_no_texture_write"
+    };
+  }
+  function formTools(z) {
+    const vector2 = z.array(z.number().finite()).length(3);
+    const positive2 = z.number().finite().positive();
+    const parent = z.string().min(1).optional();
+    function tool(name2, description, fields2, build) {
+      const parameters = z.object({
+        ...projectParameters(z),
+        name: z.string().min(1).max(100).optional(),
+        previewOnly: z.boolean().default(true),
+        ...fields2
+      });
+      return { name: name2, description, parameters, execute: (args) => generate2(name2, parameters.parse(args), build) };
+    }
+    return [
+      tool(
+        "create_hollow_shell",
+        "\u6309\u7236\u7EA7\u6A21\u578B\u5750\u6807\u5206\u5272\u65E0\u4F53\u79EF\u91CD\u53E0\u7684\u7A7A\u5FC3\u957F\u65B9\u4F53\uFF0C\u53EF\u6307\u5B9A\u5F00\u53E3\u3002\u9ED8\u8BA4\u9884\u89C8\uFF1B\u7070\u6A21\uFF0C\u4E0D\u5206\u914D UV \u6216\u6539\u8D34\u56FE\u3002",
+        { from: vector2, to: vector2, thickness: positive2, openFaces: z.array(z.enum(sides.flat())).max(6).optional(), parent },
+        shell
+      ),
+      tool(
+        "create_cube_array",
+        "\u540C\u7236\u7EA7\u9635\u5217\uFF0Ccount \u542B\u539F\u4EF6\u3002linear \u6309 step \u5E73\u79FB\uFF1Bradial \u7ED5 center \u548C axis \u7B49\u5206\u6574\u5708\uFF0C\u4E0D\u6539\u53D8\u671D\u5411\u3002\u9ED8\u8BA4\u9884\u89C8\uFF1B\u5171\u4EAB\u539F\u4EF6 UV \u548C\u8D34\u56FE\uFF0C\u4E0D\u5199\u50CF\u7D20\u3002",
+        {
+          source: z.string().min(1),
+          count: z.number().int().min(2).max(limit + 1),
+          mode: z.enum(["linear", "radial"]),
+          step: vector2.optional(),
+          center: vector2.optional(),
+          axis: z.enum(["x", "y", "z"]).optional()
+        },
+        array2
+      ),
+      tool(
+        "create_grid_relief",
+        "\u77E9\u9635\u4ECE\u5DE6\u4E0B\u6CBF +X\u3001+Y \u6392\u5217\uFF0C\u6CBF +Z \u6324\u51FA\u30020 \u7559\u7A7A\uFF0C1..8 \u4E3A\u7070\u6A21\u6807\u8BB0\u8272\uFF0C\u4E0D\u7ED8\u5236\u8D34\u56FE\u3002\u5408\u5E76\u540C\u8272\u8FDE\u7EED\u884C\u6BB5\u548C\u76F8\u90BB\u7B49\u5BBD\u540C\u4F4D\u7F6E\u884C\u6BB5\uFF0C\u6700\u591A\u65B0\u589E 256 \u5757\uFF0C\u9ED8\u8BA4\u9884\u89C8\u3002",
+        {
+          grid: z.array(z.array(z.number().int().min(0).max(8)).min(1).max(128)).min(1).max(128),
+          origin: vector2.optional(),
+          cellSize: positive2.optional(),
+          depth: positive2.optional(),
+          parent
+        },
+        relief
+      )
+    ];
+  }
+
   // src/plugin.js
   var ID = "ysm_modeling";
-  var VERSION2 = "0.3.0";
+  var VERSION2 = "0.4.0";
   var ledger = createWriteLedger();
   var registrationError;
   var lastToolError;
-  var offlineTools = /* @__PURE__ */ new Set(["ysm_modeling_status", "get_model_project_state", "modeling_record_get", "modeling_record_list", "modeling_record_export", "modeling_record_replay"]);
+  var offlineTools = /* @__PURE__ */ new Set(["get_model_review", "ysm_modeling_status", "get_model_project_state", "modeling_record_get", "modeling_record_list", "modeling_record_export", "modeling_record_replay"]);
   var readOnlyTools = /* @__PURE__ */ new Set([
+    "get_face_grid",
+    "compare_model_reference",
+    "get_model_review",
+    "audit_ysm_rig",
+    "inspect_gap_candidate",
     "ysm_modeling_status",
     "get_model_operation_status",
     "pick_geometry_from_preview",
@@ -14674,7 +16044,12 @@ ${varying}` : "",
       ...uvTools(z),
       ...modelingTools(z),
       ...recordingTools(z),
-      ...knowledgeTools(z)
+      ...knowledgeTools(z),
+      ...facePaintTools(z),
+      ...referenceTools(z),
+      ...reviewTools(z),
+      ...rigTools(z),
+      ...formTools(z)
     ];
     return [...tools, ...batchTools(z, tools, {
       ...modelingPreparers,
@@ -14691,7 +16066,7 @@ ${varying}` : "",
   function serializable(result) {
     return JSON.parse(JSON.stringify(result));
   }
-  async function executeTool(tool, args, context, { interactive = false } = {}) {
+  async function executeTool(tool, args, context2, { interactive = false } = {}) {
     try {
       const write = isModelWrite(tool.name, args || {});
       const state = write && interactive ? projectState() : null;
@@ -14701,7 +16076,7 @@ ${varying}` : "",
       if (!parsed.success) throw modelError("INVALID_PARAMETERS", "\u5DE5\u5177\u53C2\u6570\u65E0\u6548\u3002", parsed.error.issues);
       if (interactive && /^(modeling_record_|knowledge_)/.test(tool.name)) ensureRecordingStorage({ interactive });
       const run = async () => {
-        const result = await runInspection(tool, parsed.data, context);
+        const result = await runInspection(tool, parsed.data, context2);
         if (result?.ok === false) lastToolError = { tool: tool.name, code: result.code || "TOOL_FAILED", message: result.error };
         if (Array.isArray(result?.content)) return result;
         return serializable({ ...projectState(), ...result });
@@ -14737,8 +16112,8 @@ ${varying}` : "",
               parameters: tool.parameters,
               plugin: ID,
               annotations: { title: tool.title || tool.name, readOnlyHint: readOnlyTools.has(tool.name) },
-              async execute(args, context) {
-                const result = await executeTool(tool, args, context);
+              async execute(args, context2) {
+                const result = await executeTool(tool, args, context2);
                 if (Array.isArray(result.content)) return result;
                 const response = mcp.createJsonResult(result);
                 if (result.ok === false) response.isError = true;
@@ -14767,6 +16142,20 @@ ${varying}` : "",
     disposeRegistrations();
   }
   var shortcuts = {
+    set_model_reference: "\u8F7D\u5165\u53C2\u8003\u56FE",
+    compare_model_reference: "\u5BF9\u6BD4\u53C2\u8003\u8F6E\u5ED3",
+    clear_model_reference: "\u6E05\u9664\u53C2\u8003\u56FE",
+    get_face_grid: "\u8BFB\u53D6\u9762\u50CF\u7D20",
+    paint_face_grid: "\u6309\u77E9\u9635\u7ED8\u5236",
+    shade_model_base: "\u5206\u7EA7\u660E\u6697",
+    request_model_review: "\u8BF7\u4F5C\u8005\u5BA1\u56FE",
+    get_model_review: "\u67E5\u770B\u4F5C\u8005\u610F\u89C1",
+    inspect_gap_candidate: "\u5C55\u5F00\u8865\u5F62\u65B9\u6848",
+    audit_ysm_rig: "\u68C0\u67E5\u9AA8\u67B6",
+    generate_ysm_motion: "\u751F\u6210\u57FA\u7840\u52A8\u4F5C",
+    create_hollow_shell: "\u7A7A\u5FC3\u7ED3\u6784",
+    create_cube_array: "\u65B9\u5757\u9635\u5217",
+    create_grid_relief: "\u77E9\u9635\u6D6E\u96D5",
     ysm_modeling_status: "\u68C0\u67E5\u63D2\u4EF6\u548C MCP \u72B6\u6001",
     get_cube_geometry: "\u67E5\u8BE2\u65B9\u5757\u51E0\u4F55",
     preview_component: "\u5C40\u90E8\u591A\u89D2\u5EA6\u9884\u89C8",
@@ -14779,6 +16168,16 @@ ${varying}` : "",
   };
   function suggestedArgs(name2) {
     const selected = (Cube.selected || []).map((cube) => cube.uuid);
+    if (name2 === "generate_ysm_motion") return { name: "animation.main.ys_idle", template: "idle", boneMap: { body: "UpperBody", head: "Head" }, previewOnly: true };
+    if (name2 === "set_model_reference") return { pickFile: true };
+    if (name2 === "compare_model_reference") return { ...selected.length ? { targets: selected } : {}, view: "front" };
+    if (name2 === "request_model_review") return { targets: selected, title: "\u9636\u6BB5\u5BA1\u67E5", question: "\u8F6E\u5ED3\u3001\u8272\u9636\u548C\u63A5\u7F1D\u662F\u5426\u9700\u8981\u8C03\u6574\uFF1F", views: ["front", "iso_front_right"] };
+    if (name2 === "get_face_grid") return { target: selected[0], face: "north" };
+    if (name2 === "paint_face_grid") return { target: selected[0], face: "north", rows: [".A.", "ABA"], palette: { A: "#FFD7AA", B: "#FFF9E8" }, visualize: true, previewOnly: true };
+    if (name2 === "shade_model_base") return { targets: selected, levels: 4, strength: 0.25, previewOnly: true };
+    if (name2 === "create_hollow_shell") return { from: [-4, 0, -4], to: [4, 8, 4], thickness: 1, openFaces: ["north"], previewOnly: true };
+    if (name2 === "create_cube_array") return { source: selected[0], mode: "linear", count: 3, step: [3, 0, 0], previewOnly: true };
+    if (name2 === "create_grid_relief") return { grid: [[0, 1, 0], [1, 2, 1], [0, 1, 0]], previewOnly: true };
     if (name2 === "get_cube_geometry") return { includeEdges: true, includeNormals: true, includeParentTransform: true };
     if (name2 === "preview_component") return { views: ["front", "left", "iso_front_left"], contextMode: "ghost", showPivot: true };
     if (name2 === "fit_gap_cube") return { sources: selected.slice(0, 2), previewOnly: true };
@@ -14933,6 +16332,11 @@ ${varying}` : "",
       if (content2.mimeType !== "image/png" && content2.mimeType !== "image/jpeg") return;
       const image = document.createElement("img");
       image.alt = "\u6A21\u578B\u9884\u89C8";
+      if (select.value === "paint_face_grid") {
+        image.alt = output.querySelector("img") ? "\u7ED8\u5236\u540E" : "\u7ED8\u5236\u524D";
+        image.style.cssText = "width:38%;max-height:220px;object-fit:contain;image-rendering:pixelated;vertical-align:middle";
+        output.append(image.alt);
+      }
       image.style.maxWidth = "100%";
       image.src = `data:${content2.mimeType};base64,${content2.data}`;
       output.append(image);
@@ -14951,7 +16355,51 @@ ${varying}` : "",
           data = { message: text };
         }
       }
-      if (select.value === "fit_gap_cube") {
+      function nextStep(label, toolName2, args) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        button.addEventListener("click", () => {
+          select.value = toolName2;
+          change();
+          input.value = JSON.stringify(args, null, 2);
+        });
+        output.append(button);
+      }
+      const toolName = select.value;
+      if (toolName === "set_model_reference" && data.referenceId) {
+        nextStep("\u8F7D\u5165\u8F6E\u5ED3\u5BF9\u6BD4\u53C2\u6570", "compare_model_reference", { ...suggestedArgs("compare_model_reference"), referenceId: data.referenceId });
+      }
+      if (toolName === "request_model_review" && data.id) nextStep("\u8F7D\u5165\u53CD\u9988\u67E5\u8BE2", "get_model_review", { id: data.id });
+      if (toolName === "get_face_grid" && data.textureVersion) {
+        nextStep("\u7F16\u8F91\u6B64\u9762\u77E9\u9635", "paint_face_grid", {
+          target: data.cubeId,
+          face: data.face,
+          rows: data.rows,
+          palette: data.palette,
+          previewOnly: true,
+          visualize: true,
+          projectId: data.projectId,
+          expectedRevision: data.revision,
+          expectedTextureVersion: data.textureVersion
+        });
+      }
+      const paintPreview = ["paint_face_grid", "shade_model_base"].includes(toolName) && data.textureVersion && data.changedPixels > 0;
+      const buildPreview = ["create_hollow_shell", "create_cube_array", "create_grid_relief", "generate_ysm_motion"].includes(toolName) && data.previewOnly;
+      if (request && (paintPreview || buildPreview) && data.applied === false && data.projectId && data.revision != null) {
+        const apply = document.createElement("button");
+        apply.type = "button";
+        apply.textContent = paintPreview ? `\u5199\u5165 ${data.changedPixels} \u4E2A\u7EB9\u7D20` : data.animation ? `\u65B0\u5EFA\u52A8\u4F5C ${data.animation.name}` : `\u65B0\u5EFA ${data.count} \u4E2A\u65B9\u5757`;
+        apply.addEventListener("click", () => run({
+          ...request,
+          previewOnly: false,
+          projectId: data.projectId,
+          expectedRevision: data.revision,
+          ...paintPreview && { expectedTextureVersion: data.textureVersion }
+        }));
+        output.append(apply);
+      }
+      if (select.value === "fit_gap_cube" && !data.applied) {
         for (const [index, candidate] of (data.candidates || []).entries()) {
           const candidateId = candidate.candidateId || candidate.id;
           if (!candidateId || candidate.eligible === false || candidate.acceptable === false || candidate.hardConstraintsSatisfied === false) continue;
@@ -14967,16 +16415,25 @@ ${varying}` : "",
           const row = document.createElement("div");
           row.append(button, ` \u8986\u76D6 ${(candidate.gapCoverage * 100).toFixed(1)}% \xB7 \u6700\u5927\u5916\u51F8 ${candidate.maxExternalProtrusion}`);
           output.append(row);
+          if (!data.preview) nextStep(`\u5C55\u5F00\u5019\u9009 ${index + 1}`, "inspect_gap_candidate", { candidateId });
         }
+      }
+      if (toolName === "inspect_gap_candidate" && data.candidate?.eligible && content2.some((item) => item.type === "image")) {
+        nextStep("\u8F7D\u5165\u6B64\u5019\u9009\u63D0\u4EA4\u53C2\u6570", "apply_gap_candidate", {
+          candidateId: data.candidate.candidateId,
+          projectId: data.projectId,
+          expectedRevision: data.revision
+        });
       }
       if (select.value === "trace_cube_links" && data.ready) {
         const hinge = document.createElement("select");
         hinge.setAttribute("aria-label", "\u8054\u52A8\u5206\u652F\u8D77\u70B9");
         const names = new Map(Cube.all.map((cube) => [cube.uuid, cube.name]));
-        for (const { child, parentEdge } of data.links) {
+        const edges = data.links ?? request.targets.map((id) => Cube.all.find((c) => c.uuid === id || c.name === id)?.uuid).filter((id) => id && id !== data.root).map((child) => ({ child }));
+        for (const { child, parentEdge } of edges) {
           const option = document.createElement("option");
           option.value = child;
-          option.textContent = `${names.get(child)} \xB7 ${child.slice(0, 8)} \xB7 \u7236\u8FB9 ${parentEdge}`;
+          option.textContent = `${names.get(child)} \xB7 ${child.slice(0, 8)}${parentEdge ? ` \xB7 \u7236\u8FB9 ${parentEdge}` : ""}`;
           hinge.append(option);
         }
         const next = document.createElement("button");
@@ -14986,6 +16443,7 @@ ${varying}` : "",
           change();
           input.value = JSON.stringify({
             links: data.links,
+            linkTreeId: data.linkTreeId,
             hinge: hinge.value,
             tolerance: data.tolerance,
             angle: 7.5,
@@ -15087,6 +16545,10 @@ ${varying}` : "",
     };
     function run(args) {
       if (dialog !== box || busy) return false;
+      if (!args || typeof args !== "object" || Array.isArray(args)) {
+        output.textContent = "\u8BF7\u586B\u5199 JSON \u5BF9\u8C61\u3002";
+        return false;
+      }
       gap.cancel();
       const ticket = ++generation;
       output.textContent = "\u6B63\u5728\u6267\u884C\u2026";
@@ -15136,6 +16598,10 @@ ${varying}` : "",
     description: "\u67E5\u8BE2\u4E16\u754C\u51E0\u4F55\u3001\u9884\u89C8\u5C40\u90E8\u7ED3\u6784\u3001\u9576\u5D4C\u8865\u5757\u4E0E\u5F55\u5236\u53EF\u56DE\u653E\u7684\u5EFA\u6A21\u6559\u5B66\u3002",
     onload() {
       cleanups.push(installProjectState(), installRecording());
+      for (const event of ["unselect_project", "select_project", "close_project", "undo", "redo"]) {
+        Blockbench.on(event, resetLinkCache);
+        cleanups.push(() => Blockbench.removeListener(event, resetLinkCache));
+      }
       setupMcp();
       addAction("status", "YSM \u63D2\u4EF6\u72B6\u6001", "info", () => showToolbox("ysm_modeling_status"));
       addAction("toolbox", "YSM \u5EFA\u6A21\u5DE5\u5177", "view_in_ar", () => showToolbox());
@@ -15143,6 +16609,8 @@ ${varying}` : "",
       addAction("links", "YSM \u5171\u8FB9\u8054\u52A8", "link", () => showToolbox("trace_cube_links"));
       addAction("fit", "YSM \u9576\u5D4C\u8865\u5757", "extension", () => showToolbox("fit_gap_cube"));
       addAction("inspect", "YSM \u6A21\u578B\u68C0\u67E5", "find_in_page", () => showToolbox("inspect_silhouette"));
+      addAction("reference", "YSM \u53C2\u8003\u56FE\u5BF9\u7167", "compare", () => showToolbox("set_model_reference"));
+      addAction("paint", "YSM \u9762\u50CF\u7D20\u7ED8\u5236", "palette", () => showToolbox("get_face_grid"));
       addAction("recording", "YSM \u5EFA\u6A21\u6559\u5B66\u5F55\u5236", "fiber_manual_record", showRecordingPanel);
     },
     onunload() {
@@ -15153,6 +16621,9 @@ ${varying}` : "",
       for (const action of actions.splice(0)) action.delete();
       dialog?.hide();
       dialog = void 0;
+      resetReviews();
+      resetReferences();
+      resetLinkCache();
       resetGapCandidates();
       resetPreviews();
     }

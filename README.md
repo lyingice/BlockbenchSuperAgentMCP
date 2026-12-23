@@ -4,10 +4,10 @@
   <p><strong>让语言模型看懂结构、留出空隙、补出自然轮廓。</strong></p>
   <p>面向 Blockbench 的原生长方体建模副驾：从世界坐标、镶嵌补块与多视角视觉验收，到本地教学录制、经验复用和 Agent Skill。</p>
   <p>
-    <a href="dist/ysm_modeling.js"><img alt="release v0.3.0" src="https://img.shields.io/badge/release-v0.3.0-7c3aed?style=flat-square&logo=github&logoColor=white" /></a>
+    <a href="dist/ysm_modeling.js"><img alt="release v0.4.0" src="https://img.shields.io/badge/release-v0.4.0-7c3aed?style=flat-square&logo=github&logoColor=white" /></a>
     <a href="https://github.com/lyingice/BlockbenchSuperAgentMCP/actions/workflows/test.yml"><img alt="Tests passing" src="https://github.com/lyingice/BlockbenchSuperAgentMCP/actions/workflows/test.yml/badge.svg?branch=main" /></a>
     <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/github/license/lyingice/BlockbenchSuperAgentMCP?style=flat-square&color=22c55e" /></a>
-    <img alt="48 MCP tools" src="https://img.shields.io/badge/MCP-48_tools-06b6d4?style=flat-square" />
+    <img alt="62 MCP tools" src="https://img.shields.io/badge/MCP-62_tools-06b6d4?style=flat-square" />
     <img alt="Blockbench 5.2+" src="https://img.shields.io/badge/Blockbench-5.2%2B-10b981?style=flat-square" />
   </p>
   <p>
@@ -20,7 +20,20 @@
 
 **BlockbenchSuperAgentMCP 不是只会“加个方块”的接口。** 它把真实世界坐标、共用下角、自由端、接缝与遮挡关系交给语言模型，同时提供候选补块、固定机位前后图、受保护的工程写入和原生撤销。模型先看懂结构，再预览尝试、检查画面，最后才决定是否落地——每一步都有证据，也能回到原状。
 
-当前版本 `v0.3.0` 提供 **48 个结构化 MCP 工具**，覆盖几何分析、智能镶嵌、视觉验收、UV、教学录制、知识库与批量建模。提交出的部件始终是可继续编辑的 Blockbench 原生 `Cube` 和 `Group`，既服务普通语言模型，也服务正在使用 Blockbench 的建模师。
+当前版本 `v0.4.0` 提供 **62 个结构化 MCP 工具**，覆盖几何分析、智能镶嵌、视觉验收、UV、教学录制、知识库与批量建模。提交出的部件始终是可继续编辑的 Blockbench 原生 `Cube` 和 `Group`，既服务普通语言模型，也服务正在使用 Blockbench 的建模师。
+
+## 0.4：画单面、对轮廓、交给作者确认
+
+| 操作 | 入口与验收 |
+|---|---|
+| 面像素绘制 | 选中方块 → 工具 → YSM 面像素绘制。读取 `north` 或指定面，点「编辑此面矩阵」，改字符和颜色，执行预览，看前后图后再写入。版本变更或纹素被共享时拒绝覆盖。 |
+| 参考图对照 | 选择待比较的部件 → 工具 → YSM 参考图对照 → 执行。选择一张同角度透明 PNG，载入对比参数后执行。灰色重合、红色缺失、蓝色多出；IoU 不代表审美质量。 |
+| 作者审查 | `request_model_review` 显示 2–4 个视角，作者在 Blockbench 选择批准或返工。`get_model_review` 读取修订、状态及反馈。非强制流程，不会自动发布或写入知识库。 |
+| 骨架与动作 | `audit_ysm_rig` 提示缺组、重名与枢轴偏离。`generate_ysm_motion` 预览待机或步行帧表，再新建独立动作；不覆盖现有动作。 |
+| 辅助造型 | 空心壳、方块阵列、合并同色格的矩阵浮雕。先读尺寸预案，再创建可编辑方块。 |
+| 按需读取 | 单点坐标、共边树句柄、补形摘要与原候选按需出图。运行 `node scripts/bench-compact.mjs` 比较合成样本的 JSON 字节数，不等于实际 Token 或费用。 |
+
+详见[0.4 工具参数](docs/tools.md#04-工具与试用顺序)。设计参考 [Blockbench MCP Pro](https://github.com/AnNingUI/blockbench-mcp-pro) 的面绘、轮廓与审图工作流；本插件在原有事务和视口上独立实现，无需安装另一套服务器。
 
 ## 0.3：改一折，带动一支
 
@@ -38,9 +51,9 @@
 | **UV 风格与经验库** | 从真实贴图采样密度、共享方式、色阶和保护图层，生成可复用风格配置；组合建模可继承 UV 策略，同时避免覆盖已绘像素和未分配区域。 |
 | **对语言模型友好** | 结构化的几何、约束、像素证据和可回放教学数据，配合项目内 [Agent Skill](.agents/skills/ysm-blockbench-mcp/SKILL.md)，让普通模型也能按“定位 → 预览 → 审图 → 提交 → 撤销”的流程工作。 |
 
-## ASTRA 6.3 能力评分
+## ASTRA 6.3 历史评分（截至 v0.3.0）
 
-综合评价从 **50 分**升至 **86 分**，再到 **91 分**。相较原始 MCP，v0.3.0 的综合估分增加 **41 分（+82.0%）**。本次迭代加分最多的是艺术性补形（+8 分）和复杂方块组合（+6 分）。
+综合评价从 **50 分**升至 **86 分**，再到 **91 分**。相较原始 MCP，v0.3.0 的综合估分增加 **41 分（+82.0%）**。0.3 迭代加分最多的是艺术性补形（+8 分）和复杂方块组合（+6 分）。
 
 > **评分口径**：以下为开发讨论中的 AI 主观估分，v0.3.0 为试用阶段预估。综合评价独立给出，不是分项平均值。百分比只表示评分变化，不代表建模速度、成品质量或测试通过率的实测提升。
 
@@ -56,7 +69,7 @@
 | 普通模型可用性 | 40 | 85 | 90 | +112.5% | +5.9% | +125.0% |
 | **综合评价** | **50** | **86** | **91** | **+72.0%** | **+5.8%** | **+82.0%** |
 
-相对提升 =（新评分 − 基准评分）÷ 基准评分 × 100%，保留一位小数。累计提升以原始 MCP 为基准，不直接相加两段涨幅。低基准分会放大百分比，例如作者技巧学习从 15 分升至 80 分，涨幅为 433.3%，但本次迭代并未加分。
+相对提升 =（新评分 − 基准评分）÷ 基准评分 × 100%，保留一位小数。累计提升以原始 MCP 为基准，不直接相加两段涨幅。低基准分会放大百分比，例如作者技巧学习从 15 分升至 80 分，涨幅为 433.3%，但 0.3 迭代并未加分。
 
 [查看 v0.2.0 历史评分图](assets/astra-6.3-scorecard.png)
 

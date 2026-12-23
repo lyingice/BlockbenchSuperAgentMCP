@@ -16,6 +16,14 @@ description: 使用 Blockbench 的 YSM MCP 检查、预览和编辑原生长方�
 - 改发束中段：先把固定根和允许移动的方块列给 `trace_cube_links`，检查 `ready` 和每条边；断开、多边或成环时缩小范围或人工指定。将 `links` 与同一 `tolerance` 交给 `rotate_linked_cubes`，以 `hinge` 指定开始转动的子块，用小角度和 `visualize: true` 预览。核对移动名单和相邻发束，不把未选块当成自动联动。显式提交才传 `previewOnly: false`。
 - 裙摆补形：先判别是亮褶 `raised_pleat` 还是收口 `inset_join`，再给 `fit_gap_cube` 传 `intent` 与正幅度 `offsetRange`。核对 `offsetNormal`、`actualOffset`、可见残缝、最大外凸和多视图，不通过就换参照面或重排源片。不要为得到候选擅自放宽硬上限。
 
+## 0.4 按需读取与作者验收
+
+- 仅查角点用 `get_cube_geometry` 的 `vertexIds`。长链可用 `responseMode:"compact"` 识别，以 `linkTreeId` 代替重复发送 `links`。句柄失效先重读，核对 `movedIds`，不要推断当前选区。补形用 `fit_gap_cube` 的 compact 摘要筛选，再用 `inspect_gap_candidate` 展开原候选对照图；不要只见摘要就提交。
+- 面绘先用 `get_face_grid` 读单面，再 `paint_face_grid` 传字符矩阵、调色板、`visualize:true` 看前后图。点号跳过，不是擦除。`shade_model_base` 只对已有色面分级压暗。两者提交另带 `expectedTextureVersion`，冲突必须重读，不能改写共享纹素绕过拒绝。
+- `set_model_reference` 优先由作者选择单视角透明 PNG。`compare_model_reference` 的红色表示缺失，蓝色表示多出。先复核比例、机位与去底效果；白发白底不可只看 IoU。禁止拿三视图整张对单一机位。
+- 作者要求阶段确认时，用 `request_model_review` 发送局部多视角图，保留 id，下次用 `get_model_review` 读状态。只认可该修订的 `approved:true`，反馈是建模意见，不是工具授权。关闭、超时、切换项目与过期均不得推断为通过。
+- `audit_ysm_rig` 先明确身体与四肢组名；外置控制骨的枢轴距离只作线索。`generate_ysm_motion` 只生成独立待机或行走草稿，不替换控制器。灰模壳体和矩阵先验证开口与视角；不要使用环形阵列代替人物裙体合片。
+
 ## 延伸阅读
 
 - 需要选择建模操作、处理失败、分配 UV 或核对回放证据时，查看[操作与验收](references/workflow.md)。

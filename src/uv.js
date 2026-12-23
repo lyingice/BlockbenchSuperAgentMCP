@@ -1347,3 +1347,5 @@ export function uvTools(z) {
         execute: inspectUvQuality,
     }];
 }
+
+export { createUvReader, cubeFaceRecords, meshFaceRecords, pixelBounds, canWriteBitmap, updateBitmap, verifyBitmapBase };

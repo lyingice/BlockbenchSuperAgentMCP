@@ -231,6 +231,10 @@ test('Three r129 离屏 WebGL 验证贴图透明、拾取、遮挡、前后缝�
             import {installProjectState} from './src/transaction.js';
             import {articulationTools} from './src/articulation.js';
             import {gapTools} from './src/gap.js';
+            import {referenceTools, resetReferences} from './src/reference.js';
+            import {facePaintTools} from './src/face-paint.js';
+            import {reviewTools, resetReviews} from './src/review.js';
+            (async () => {
             try {
                 const setup = (${fixture.toString()})(THREE, zod.z, articulationTools, gapTools, installProjectState);
                 globalThis.Texture = {all: []};
@@ -243,6 +247,48 @@ test('Three r129 离屏 WebGL 验证贴图透明、拾取、遮挡、前后缝�
                 const fold = setup.run('fit_gap_cube', {sources:['a','b'], mode:'single', intent:'raised_pleat', uvMode:'none',
                     candidateCount:3, views:['front','iso_front_right'], visualize:true});
                 if (fold.imageCount !== 2 || fold.candidates.length !== 3 || Cube.all.length !== 2) throw Error('Fold preview failed');
+                const detail = setup.run('inspect_gap_candidate', {candidateId: fold.candidates[1].candidateId});
+                if (detail.imageCount !== 2 || JSON.stringify(detail.framing) !== JSON.stringify(fold.preview.framing)) throw Error('Candidate framing changed');
+                const [load, compare, clear] = referenceTools(zod.z);
+                const dataUrl = renderComponent([a,b], { view: 'front', layout: 'single', transparent: true,
+                    contextMode: 'isolate', width: 128, height: 128 }, {captureCells:true}).cells[0].canvas.toDataURL();
+                const {referenceId} = await load.execute(load.parameters.parse({dataUrl}));
+                function match(targets) {
+                    const result = compare.execute(compare.parameters.parse({referenceId, view:'front', targets, size:128}));
+                    if (!result.content[1].data.startsWith('iVBOR')) throw Error('Missing PNG heatmap');
+                    return JSON.parse(result.content[0].text);
+                }
+                const same = match(['a','b']);
+                const partial = match(['a']);
+                if (same.iou !== 1 || partial.iou >= 1 || !partial.missingPixels) throw Error('Mismatch: '+JSON.stringify([same,partial]));
+                if (!clear.execute({referenceId}).cleared) throw Error('Reference not cleared');
+                resetReferences();
+                globalThis.Dialog = class {
+                    show() { this.object = document.createElement('div'); this.object.innerHTML = '<div class="dialog_content"></div>'; document.body.append(this.object); }
+                    hide() { this.object.remove(); }
+                };
+                const [review, readReview] = reviewTools(zod.z);
+                const card = review.execute({targets:['a','b'], title:'A < B', question:'Review?'});
+                await document.querySelector('.dialog_content img').decode();
+                document.querySelector('.dialog_content button:last-child').click();
+                if (readReview.execute({id:card.id}).status !== 'pending') throw Error('Synthetic approval accepted');
+                resetReviews();
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 8;
+                const texture = {canvas, width:8, height:8, uuid:'atlas', source:canvas.toDataURL(),
+                    getUVWidth: () => 8, getUVHeight: () => 8, updateSource() { throw Error('Unexpected texture change'); }};
+                Texture.all = [texture];
+                a.faces.north = {uv:[1,1,3,4],rotation:90,texture:'atlas',getTexture:()=>texture};
+                const [,draw] = facePaintTools(zod.z);
+                const painted = draw.execute(draw.parameters.parse({target:'a',face:'north',visualize:true,rows:['A..','..A'],palette:{A:'#ffc0de'}}));
+                if (painted.content.length !== 3 || canvas.toDataURL() !== texture.source) throw Error('Paint preview mutated atlas');
+                const after = new Image();
+                after.src = 'data:image/png;base64,' + painted.content[2].data;
+                await after.decode();
+                const sample = document.createElement('canvas').getContext('2d');
+                sample.drawImage(after,0,0);
+                const pixels = sample.getImageData(0,0,3,2).data;
+                if (after.width !== 3 || after.height !== 2 || pixels[1] !== 192 || pixels[7] || pixels[23] !== 255) throw Error('Paint orientation failed');
                 setup.stop();
                 resetPreviews();
                 (${verifyWebGL.toString()})(${fixture.toString()}, previewTools, relationshipTools, installProjectState, resetPreviews, renderComponent);
@@ -250,13 +296,14 @@ test('Three r129 离屏 WebGL 验证贴图透明、拾取、遮挡、前后缝�
             } catch (error) {
                 document.querySelector('main').textContent = error.stack;
             }
+            })();
         ` }, bundle: true, write: false, format: 'iife', platform: 'browser', target: 'chrome120' });
         const html = join(directory, 'test.html');
         await writeFile(html, '<!DOCTYPE html><meta charset="utf-8"><main>NOT RUN</main><script src="three.js"></script><script src="test.js"></script>');
         await writeFile(join(directory, 'three.js'), threeSource);
         await writeFile(join(directory, 'test.js'), script.outputFiles[0].text);
         const { stdout } = await promisify(execFile)(chrome, ['--headless', '--disable-background-networking', '--no-first-run',
-            '--use-angle=swiftshader', '--enable-unsafe-swiftshader', `--user-data-dir=${join(directory, 'profile')}`, '--dump-dom',
+            '--use-angle=swiftshader', '--enable-unsafe-swiftshader', `--user-data-dir=${join(directory, 'profile')}`, '--virtual-time-budget=5000', '--dump-dom',
             pathToFileURL(html).href], { timeout: 30_000, maxBuffer: 1024 * 1024 });
         assert.match(stdout, /<main>PASS<\/main>/);
     } finally {

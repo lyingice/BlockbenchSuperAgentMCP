@@ -4,6 +4,46 @@
 
 通过兼容的 Blockbench MCP 宿主发现工具，并以服务端 `tools/list` 返回的 JSON Schema 核对参数。提交后的部件为 Blockbench 原生 Cube 或 Group。需要本地文件权限的录制和知识库工具会返回 `LOCAL_STORAGE_PERMISSION_REQUIRED`，在「工具 → YSM 建模教学录制」授权后即可重试。
 
+## 0.4 工具与试用顺序
+
+以下新写工具都独立调用，不是 `apply_model_operations` 的子操作。默认只预览，提交时显式传 `previewOnly:false`、`projectId`、`expectedRevision`。预览后不换工程、不改选区；用返回 UUID 固定目标。面绘和着色还须提供 `expectedTextureVersion`。贴图、几何和动作各自独立撤销。工具面板可直接编辑 JSON，查看预览后点应用按钮。
+
+### 面绘及光影
+
+1. `get_face_grid`：`{"target":"发片UUID","face":"north"}`。以面局部左上角为原点，按物理纹素输出 `width`、`height`、`rows`、`palette` 和 `textureVersion`，支持翻转与直角旋转；读取或出图最多 65536 格。
+2. `paint_face_grid`：以下例子需要至少 4×3 的面。`x/y` 是局部起点，矩阵等宽，单字符对应 `#RRGGBB` 或 `#RRGGBBAA`。`.` 和 alpha=0 均跳过原像素，不是擦除。`visualize:true` 预览时返回 JSON 和按局部方向排列的前、后 PNG。
+
+```json
+{"target":"发片UUID","face":"north","x":0,"y":0,"rows":[".AA.","ABBA","..A."],"palette":{"A":"#E7DFF4","B":"#FFF9FC"},"visualize":true,"previewOnly":true}
+```
+
+3. `shade_model_base`：`{"targets":["Hair"],"faces":["north","east"],"light":[-1,2,-1],"levels":4,"strength":0.25}`。编辑姿态世界法线与指向光源的方向决定压暗档位（2–8 档），透明度不变。省略 targets 使用选区，全部需单独传 `all:true`。反复提交会叠加，不是环境遮蔽烘焙。
+4. 检查 `changedPixels`。把同一范围的 `textureVersion` 作为 `expectedTextureVersion`，连同工程守卫提交，下一轮重新读取。非整纹素、动画图集、外链及分层写入、共享像素、锁定对象或冲突均不能强行覆盖；先检查 UV 或另存副本。
+
+### 参考图与作者审查
+
+- `set_model_reference`：`{"pickFile":true}` 由作者选择本地 PNG；或传 `dataUrl`（PNG data URL），不收路径或外链。静态 PNG ≤8 MiB、单边 ≤4096、总像素 ≤4194304。每工程一个掩膜，内存最多四份。`alphaThreshold` 默认 128；无透明背景时默认用左上角色，或指定 `background:"#FFFFFF"`、`backgroundTolerance:12`。浅色主体优先用透明背景。
+- `compare_model_reference`：`{"targets":["Head"],"view":"front","pose":"edit","size":512}`。可传 `referenceId` 固定参考，省略目标时使用选区。`size` 64–1024；相机可传 `projection`、`fov`、`customView`。输入各自裁边后等比居中，`iou` 为交集/并集，红色缺失占参考面积、蓝色多出占模型面积。不能判断绝对位置、颜色、遮挡正确性或表情。`clear_model_reference` 传 `{}` 或指定 `referenceId` 清除当前工程参考。
+- `request_model_review`：`{"title":"发型初审","question":"侧发与后脑轮廓是否合适？","targets":["Hair"],"views":["front","back","iso_front_right"]}`。1–32 个目标、最多 512 块、2–4 个不同视角。每次仅一张待审卡。`get_model_review` 传 `{"id":"返回的审查ID"}` 或 `{}` 查最近 20 条内存记录。仅当前修订的 `approved:true` 有效；`pending`、`closed`、`rework`、`expired`、`stale` 都不代表批准。待审十分钟到期，修改或换工程使批准失效。反馈不授予写入权限，审查不是安全隔离机制。
+
+### 造型、骨架与基础动作
+
+| 工具 | 预览示例 | 边界 |
+|---|---|---|
+| `create_hollow_shell` | `{"from":[-4,0,-4],"to":[4,8,4],"thickness":1,"openFaces":["north"]}` | 板件分轴裁切，留出空腔。可传 `parent`。 |
+| `create_cube_array` | `{"source":"扣件UUID","count":4,"mode":"linear","step":[2,0,0]}` | count 含原件；`radial` 传 `center` 和 `axis`，绕父空间轴等分位置，朝向不变，共用源 UV。 |
+| `create_grid_relief` | `{"origin":[0,0,0],"grid":[[1,1,0],[1,1,2]],"cellSize":0.5,"depth":0.25}` | 从左下沿 +X、+Y 排列，向 +Z 增厚。0 留空，1–8 为标记色；同色等宽连续行合并。 |
+| `audit_ysm_rig` | `{"boneMap":{"body":"UpperBody"},"tolerance":0.5}` | 默认 Body、Head、LeftArm、RightArm、LeftLeg、RightLeg。检查编辑态枢轴到所属实体的世界距离；不检测运动穿模。 |
+| `generate_ysm_motion` | `{"name":"animation.main.ys_idle","template":"idle","boneMap":{"body":"UpperBody","head":"Head"}}` | `walk` 显式映射 `leftArm/rightArm/leftLeg/rightLeg`，值为实际组名或 UUID。仅新建、不绑定 YSM 控制器，不修改其他动画。 |
+
+空心壳和浮雕只是灰模，不写贴图。三种生成器每次新增上限 256 块。底层不替你判断艺术取舍，阵列不适合作为衣裙合片的替代。
+
+### 精简响应
+
+- `get_cube_geometry`：`{"ids":["方块UUID"],"vertexIds":["v0"],"space":"world","pose":"edit","includeInflate":false,"responseMode":"compact"}`。`vertexIds` 本身启用投影，不可同时请求 UV、边、面、法线或父变换。
+- `trace_cube_links` 传 `responseMode:"compact"`，仅 `ready:true` 才返回 `linkTreeId`。`rotate_linked_cubes` 传 `linkTreeId` 代替 `links`，可同样选 compact，核对 `movedIds`、`maxVertexError` 和 `maxSeamError`。不兼用两种输入；容差必须一致。内存最多 32 棵，闲置 10 分钟、工程变化、切换或撤销后重新识别。
+- `fit_gap_cube` 传 `responseMode:"compact"`，默认先不出图；可显式 `visualize:true`。用 `inspect_gap_candidate` 传 `{"candidateId":"候选ID"}` 看原方案与同机位图，`visualize:false` 只展开证据，不重新求解。被拒绝方案没有可用 ID，需看完整拒绝证据时用 standard。复查后再调用 `apply_gap_candidate`。默认标准响应保留。
+
 ## 稳定编号、修订号和事务
 
 - 优先用 UUID。唯一名称在常用目标里也可使用。`v0` 到 `v7` 绑定方块自身的 `from`/`to`，编号位从低到高依次表示 X、Y、Z，0 表示 `from`。`e0` 到 `e3` 沿 X，`e4` 到 `e7` 沿 Y，`e8` 到 `e11` 沿 Z。面编号使用原生六方向名。

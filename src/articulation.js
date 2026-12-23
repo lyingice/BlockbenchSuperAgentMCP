@@ -2,6 +2,7 @@ import {edgeVertices, geometryFor, geometryForSpec, modelError, parentMatrix, re
 import {assertBounds} from './modeling.js';
 import {renderComponent} from './preview.js';
 import {checkProject, projectParameters, runTransaction} from './transaction.js';
+import {readLinks, uvSignature} from './link-cache.js';
 
 const pose = {pose: 'edit', includeInflate: false};
 const name = 'rotate_linked_cubes';
@@ -76,11 +77,6 @@ function rotatedSpec(cube, before, transform) {
     return spec;
 }
 
-function uvSignature(cube) {
-    return JSON.stringify([cube.box_uv, cube.uv_offset, cube.mirror_uv, cube.autouv,
-        Object.entries(cube.faces).map(([key, face]) => [key, face.uv, face.rotation, face.texture])]);
-}
-
 function rotate(args) {
     const previewOnly = args.previewOnly !== false;
     if (!previewOnly && (!args.projectId || args.expectedRevision === undefined)) {
@@ -91,6 +87,13 @@ function rotate(args) {
         throw modelError('UNSUPPORTED_ROTATION', '本工具要求支持自由旋转方块的格式。');
     }
     if (!args.angle || !Number.isFinite(args.angle)) throw modelError('INVALID_ANGLE', '请指定非零旋转角度。');
+    if ((args.links !== undefined) === (args.linkTreeId !== undefined)) {
+        throw modelError('INVALID_LINK_SOURCE', '必须且只能指定 links 或 linkTreeId。');
+    }
+    if (args.linkTreeId !== undefined) {
+        const {linkTreeId, ...rest} = args;
+        args = {...rest, ...readLinks(state, linkTreeId, args.tolerance)};
+    }
     const {links, cubes, hinge, moving} = linkTree(args);
     const tolerance = args.tolerance ?? 1e-5;
     const before = new Map(cubes.map(cube => [cube, geometryFor(cube, pose)]));
@@ -131,7 +134,13 @@ function rotate(args) {
         });
     }
     const result = {...checkProject(), previewOnly, hinge: hinge.child.uuid, angle: args.angle, tolerance,
-        axis: {start: start.toArray(), end: end.toArray(), direction: direction.toArray()}, moved, seams};
+        ...(args.responseMode === 'compact' ? {
+            ...(args.operationId ? {operationId: args.operationId} : {}),
+            movedIds: moved.map(item => item.uuid), movedCount: moved.length,
+            maxVertexError: Math.max(...moved.map(item => item.vertexError)),
+            maxSeamError: Math.max(...seams.map(item => Math.max(item.beforeError, item.afterError))),
+            anomalies: [], ...(previewOnly ? {expand: 'rotate_linked_cubes previewOnly=true responseMode=standard'} : {}),
+        } : {axis: {start: start.toArray(), end: end.toArray(), direction: direction.toArray()}, moved, seams})};
     if (!preview) return result;
     return {content: [{type: 'text', text: JSON.stringify({...result, views: preview.views})},
         {type: 'image', mimeType: 'image/png', data: preview.image.slice('data:image/png;base64,'.length)}]};
@@ -140,8 +149,10 @@ function rotate(args) {
 export function articulationTools(z) {
     const id = z.string().min(1);
     const edge = z.string().regex(/^e(?:[0-9]|1[01])$/);
-    return [{name, description: '按显式链接树的世界共边旋转指定子节点及下游，忽略 inflate。默认只预览。',
-        parameters: z.object({...projectParameters(z), links: z.array(z.object({parent: id, child: id, parentEdge: edge, childEdge: edge})).min(1).max(256),
+    return [{name, description: '按 links 或 linkTreeId 的世界共边旋转指定子节点及下游，忽略 inflate。默认只预览。',
+        parameters: z.object({...projectParameters(z), links: z.array(z.object({parent: id, child: id, parentEdge: edge, childEdge: edge})).min(1).max(256).optional(),
+            linkTreeId: id.optional().describe('与 links 二选一；失效后重新 trace_cube_links。'),
+            responseMode: z.enum(['standard', 'compact']).optional(),
             hinge: id.describe('铰链下游首块的 UUID 或唯一名称'), angle: z.number().min(-360).max(360).describe('沿父边起点到终点右手旋转的增量角度（度），非零'),
             tolerance: z.number().positive().max(0.01).optional(), visualize: z.boolean().optional(), previewOnly: z.boolean().optional()}),
         execute: rotate}];

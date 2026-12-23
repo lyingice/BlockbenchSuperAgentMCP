@@ -14,13 +14,21 @@ import { createWriteLedger, isModelWrite, protectSchema } from './write-guard.js
 import { articulationTools } from './articulation.js';
 import { traceTools } from './trace-links.js';
 
+import { facePaintTools } from './face-paint.js';
+import { referenceTools, resetReferences } from './reference.js';
+import { reviewTools, resetReviews } from './review.js';
+import { resetLinkCache } from './link-cache.js';
+import { rigTools } from './rig.js';
+import { formTools } from './forms.js';
+
 const ID = 'ysm_modeling';
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const ledger = createWriteLedger();
 let registrationError;
 let lastToolError;
-const offlineTools = new Set(['ysm_modeling_status', 'get_model_project_state', 'modeling_record_get', 'modeling_record_list', 'modeling_record_export', 'modeling_record_replay']);
+const offlineTools = new Set(['get_model_review', 'ysm_modeling_status', 'get_model_project_state', 'modeling_record_get', 'modeling_record_list', 'modeling_record_export', 'modeling_record_replay']);
 const readOnlyTools = new Set([
+    'get_face_grid', 'compare_model_reference', 'get_model_review', 'audit_ysm_rig', 'inspect_gap_candidate',
     'ysm_modeling_status', 'get_model_operation_status', 'pick_geometry_from_preview', 'preview_issue', 'analyze_uv_style',
     'trace_cube_links', 'get_model_project_state', 'get_cube_geometry', 'inspect_cube_relationships', 'visualize_geometry',
     'preview_component', 'preview_compare', 'inspect_silhouette', 'inspect_intersections', 'inspect_z_fighting', 'inspect_gaps',
@@ -59,6 +67,7 @@ function createTools(z) {
     const tools = [
         ...diagnosticsTools(z), ...inspectionControlTools(z), ...stateTools(z), ...geometryTools(z), ...relationshipTools(z), ...gapTools(z), ...previewTools(z),
         ...traceTools(z), ...articulationTools(z), ...uvTools(z), ...modelingTools(z), ...recordingTools(z), ...knowledgeTools(z),
+        ...facePaintTools(z), ...referenceTools(z), ...reviewTools(z), ...rigTools(z), ...formTools(z),
     ];
     return [...tools, ...batchTools(z, tools, {
         ...modelingPreparers, apply_gap_candidate: prepareGapCandidate,
@@ -149,6 +158,11 @@ function disposeMcp() {
 }
 
 const shortcuts = {
+    set_model_reference: '载入参考图', compare_model_reference: '对比参考轮廓', clear_model_reference: '清除参考图',
+    get_face_grid: '读取面像素', paint_face_grid: '按矩阵绘制', shade_model_base: '分级明暗',
+    request_model_review: '请作者审图', get_model_review: '查看作者意见', inspect_gap_candidate: '展开补形方案',
+    audit_ysm_rig: '检查骨架', generate_ysm_motion: '生成基础动作',
+    create_hollow_shell: '空心结构', create_cube_array: '方块阵列', create_grid_relief: '矩阵浮雕',
     ysm_modeling_status: '检查插件和 MCP 状态', get_cube_geometry: '查询方块几何', preview_component: '局部多角度预览',
     inspect_cube_relationships: '检查方块关系', fit_gap_cube: '预览镶嵌补块',
     trace_cube_links: '识别共边树', rotate_linked_cubes: '联动旋转分支',
@@ -157,6 +171,16 @@ const shortcuts = {
 
 function suggestedArgs(name) {
     const selected = (Cube.selected || []).map(cube => cube.uuid);
+    if (name === 'generate_ysm_motion') return { name: 'animation.main.ys_idle', template: 'idle', boneMap: { body: 'UpperBody', head: 'Head' }, previewOnly: true };
+    if (name === 'set_model_reference') return { pickFile: true };
+    if (name === 'compare_model_reference') return { ...(selected.length ? { targets: selected } : {}), view: 'front' };
+    if (name === 'request_model_review') return { targets: selected, title: '阶段审查', question: '轮廓、色阶和接缝是否需要调整？', views: ['front', 'iso_front_right'] };
+    if (name === 'get_face_grid') return { target: selected[0], face: 'north' };
+    if (name === 'paint_face_grid') return { target: selected[0], face: 'north', rows: ['.A.', 'ABA'], palette: { A: '#FFD7AA', B: '#FFF9E8' }, visualize: true, previewOnly: true };
+    if (name === 'shade_model_base') return { targets: selected, levels: 4, strength: 0.25, previewOnly: true };
+    if (name === 'create_hollow_shell') return { from: [-4, 0, -4], to: [4, 8, 4], thickness: 1, openFaces: ['north'], previewOnly: true };
+    if (name === 'create_cube_array') return { source: selected[0], mode: 'linear', count: 3, step: [3, 0, 0], previewOnly: true };
+    if (name === 'create_grid_relief') return { grid: [[0, 1, 0], [1, 2, 1], [0, 1, 0]], previewOnly: true };
     if (name === 'get_cube_geometry') return { includeEdges: true, includeNormals: true, includeParentTransform: true };
     if (name === 'preview_component') return { views: ['front', 'left', 'iso_front_left'], contextMode: 'ghost', showPivot: true };
     if (name === 'fit_gap_cube') return { sources: selected.slice(0, 2), previewOnly: true };
@@ -290,6 +314,11 @@ function showToolbox(initialTool) {
         if (content.mimeType !== 'image/png' && content.mimeType !== 'image/jpeg') return;
         const image = document.createElement('img');
         image.alt = '模型预览';
+        if (select.value === 'paint_face_grid') {
+            image.alt = output.querySelector('img') ? '绘制后' : '绘制前';
+            image.style.cssText = 'width:38%;max-height:220px;object-fit:contain;image-rendering:pixelated;vertical-align:middle';
+            output.append(image.alt);
+        }
         image.style.maxWidth = '100%';
         image.src = `data:${content.mimeType};base64,${content.data}`;
         output.append(image);
@@ -305,7 +334,38 @@ function showToolbox(initialTool) {
             const text = content.find(item => item.type === 'text')?.text || '';
             try { data = JSON.parse(text); } catch { data = { message: text }; }
         }
-        if (select.value === 'fit_gap_cube') {
+        function nextStep(label, toolName, args) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.addEventListener('click', () => {
+                select.value = toolName;
+                change();
+                input.value = JSON.stringify(args, null, 2);
+            });
+            output.append(button);
+        }
+        const toolName = select.value;
+        if (toolName === 'set_model_reference' && data.referenceId) {
+            nextStep('载入轮廓对比参数', 'compare_model_reference', { ...suggestedArgs('compare_model_reference'), referenceId: data.referenceId });
+        }
+        if (toolName === 'request_model_review' && data.id) nextStep('载入反馈查询', 'get_model_review', { id: data.id });
+        if (toolName === 'get_face_grid' && data.textureVersion) {
+            nextStep('编辑此面矩阵', 'paint_face_grid', { target: data.cubeId, face: data.face, rows: data.rows,
+                palette: data.palette, previewOnly: true, visualize: true, projectId: data.projectId,
+                expectedRevision: data.revision, expectedTextureVersion: data.textureVersion });
+        }
+        const paintPreview = ['paint_face_grid', 'shade_model_base'].includes(toolName) && data.textureVersion && data.changedPixels > 0;
+        const buildPreview = ['create_hollow_shell', 'create_cube_array', 'create_grid_relief', 'generate_ysm_motion'].includes(toolName) && data.previewOnly;
+        if (request && (paintPreview || buildPreview) && data.applied === false && data.projectId && data.revision != null) {
+            const apply = document.createElement('button');
+            apply.type = 'button';
+            apply.textContent = paintPreview ? `写入 ${data.changedPixels} 个纹素` : data.animation ? `新建动作 ${data.animation.name}` : `新建 ${data.count} 个方块`;
+            apply.addEventListener('click', () => run({ ...request, previewOnly: false, projectId: data.projectId,
+                expectedRevision: data.revision, ...(paintPreview && { expectedTextureVersion: data.textureVersion }) }));
+            output.append(apply);
+        }
+        if (select.value === 'fit_gap_cube' && !data.applied) {
             for (const [index, candidate] of (data.candidates || []).entries()) {
                 const candidateId = candidate.candidateId || candidate.id;
                 if (!candidateId || candidate.eligible === false || candidate.acceptable === false || candidate.hardConstraintsSatisfied === false) continue;
@@ -321,16 +381,23 @@ function showToolbox(initialTool) {
                 const row = document.createElement('div');
                 row.append(button, ` 覆盖 ${(candidate.gapCoverage * 100).toFixed(1)}% · 最大外凸 ${candidate.maxExternalProtrusion}`);
                 output.append(row);
+                if (!data.preview) nextStep(`展开候选 ${index + 1}`, 'inspect_gap_candidate', { candidateId });
             }
+        }
+        if (toolName === 'inspect_gap_candidate' && data.candidate?.eligible && content.some(item => item.type === 'image')) {
+            nextStep('载入此候选提交参数', 'apply_gap_candidate', { candidateId: data.candidate.candidateId,
+                projectId: data.projectId, expectedRevision: data.revision });
         }
         if (select.value === 'trace_cube_links' && data.ready) {
             const hinge = document.createElement('select');
             hinge.setAttribute('aria-label', '联动分支起点');
             const names = new Map(Cube.all.map(cube => [cube.uuid, cube.name]));
-            for (const { child, parentEdge } of data.links) {
+            const edges = data.links ?? request.targets.map(id => Cube.all.find(c => c.uuid === id || c.name === id)?.uuid)
+                .filter(id => id && id !== data.root).map(child => ({ child }));
+            for (const { child, parentEdge } of edges) {
                 const option = document.createElement('option');
                 option.value = child;
-                option.textContent = `${names.get(child)} · ${child.slice(0, 8)} · 父边 ${parentEdge}`;
+                option.textContent = `${names.get(child)} · ${child.slice(0, 8)}${parentEdge ? ` · 父边 ${parentEdge}` : ''}`;
                 hinge.append(option);
             }
             const next = document.createElement('button');
@@ -338,7 +405,7 @@ function showToolbox(initialTool) {
             next.addEventListener('click', () => {
                 select.value = 'rotate_linked_cubes';
                 change();
-                input.value = JSON.stringify({ links: data.links, hinge: hinge.value, tolerance: data.tolerance,
+                input.value = JSON.stringify({ links: data.links, linkTreeId: data.linkTreeId, hinge: hinge.value, tolerance: data.tolerance,
                     angle: 7.5, previewOnly: true, visualize: true, projectId: data.projectId, expectedRevision: data.revision }, null, 2);
             });
             output.append(hinge, next);
@@ -426,6 +493,10 @@ function showToolbox(initialTool) {
     };
     function run(args) {
         if (dialog !== box || busy) return false;
+        if (!args || typeof args !== 'object' || Array.isArray(args)) {
+            output.textContent = '请填写 JSON 对象。';
+            return false;
+        }
         gap.cancel();
         const ticket = ++generation;
         output.textContent = '正在执行…';
@@ -461,6 +532,10 @@ host.register(ID, {
     icon: 'view_in_ar', description: '查询世界几何、预览局部结构、镶嵌补块与录制可回放的建模教学。',
     onload() {
         cleanups.push(installProjectState(), installRecording());
+        for (const event of ['unselect_project', 'select_project', 'close_project', 'undo', 'redo']) {
+            Blockbench.on(event, resetLinkCache);
+            cleanups.push(() => Blockbench.removeListener(event, resetLinkCache));
+        }
         setupMcp();
         addAction('status', 'YSM 插件状态', 'info', () => showToolbox('ysm_modeling_status'));
         addAction('toolbox', 'YSM 建模工具', 'view_in_ar', () => showToolbox());
@@ -468,6 +543,8 @@ host.register(ID, {
         addAction('links', 'YSM 共边联动', 'link', () => showToolbox('trace_cube_links'));
         addAction('fit', 'YSM 镶嵌补块', 'extension', () => showToolbox('fit_gap_cube'));
         addAction('inspect', 'YSM 模型检查', 'find_in_page', () => showToolbox('inspect_silhouette'));
+        addAction('reference', 'YSM 参考图对照', 'compare', () => showToolbox('set_model_reference'));
+        addAction('paint', 'YSM 面像素绘制', 'palette', () => showToolbox('get_face_grid'));
         addAction('recording', 'YSM 建模教学录制', 'fiber_manual_record', showRecordingPanel);
     },
     onunload() {
@@ -478,6 +555,9 @@ host.register(ID, {
         for (const action of actions.splice(0)) action.delete();
         dialog?.hide();
         dialog = undefined;
+        resetReviews();
+        resetReferences();
+        resetLinkCache();
         resetGapCandidates();
         resetPreviews();
     },

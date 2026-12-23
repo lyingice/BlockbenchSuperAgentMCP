@@ -1308,7 +1308,7 @@ function candidateReport(entry, blockers) {
     };
 }
 
-function renderProposals(entries, cubes, args) {
+function renderProposals(entries, cubes, args, framingEntries = entries) {
     const width = args.width ?? 320;
     const height = args.height ?? 300;
     const views = args.views ?? DEFAULT_VIEWS;
@@ -1322,7 +1322,7 @@ function renderProposals(entries, cubes, args) {
             ...entry.proposal.visibleGap.misses.slice(0, 4).map(({point}) => ({position: coords(point), label: '可见缝隙', color: '#58a7ff'})),
         ] : undefined,
     });
-    const allExtras = entries.map(entry => extraFor(entry));
+    const allExtras = framingEntries.map(entry => extraFor(entry));
     const candidates = allExtras.flatMap((item, i) => item.candidates.map((candidate, j) =>
         ({...candidate, spec: {...candidate.spec, uuid: `gap-framing-${i}-${j}`}})));
     const fixed = renderComponent(cubes, options, {candidates, framingOnly: true});
@@ -1332,7 +1332,7 @@ function renderProposals(entries, cubes, args) {
     for (const [index, entry] of entries.entries()) {
         const normal = renderComponent(cubes, common, {...extraFor(entry), captureCells: true});
         const diagnostic = renderComponent(cubes, common, {...extraFor(entry, true), captureCells: true});
-        columns.push({text: `候选 ${index + 1}`, normal, diagnostic});
+        columns.push({text: `候选 ${entry.column ?? index + 1}`, normal, diagnostic});
     }
     const images = ['normal', 'diagnostic'].map(kind => {
         const canvas = document.createElement('canvas');
@@ -1387,6 +1387,26 @@ function similarPreview(a, b) {
         a.trims.every((trim, index) => trim.cube === b.trims[index].cube && Math.abs(trim.amount - b.trims[index].amount) <= resolution) &&
         a.parts.every((piece, index) => piece.geometry.vertices.every((point, vertex) =>
             point.distanceToSquared(b.parts[index].geometry.vertices[vertex]) <= resolution * resolution));
+}
+
+function compactCandidate(report) {
+    const {candidateId, eligible, hardConstraintsSatisfied, strategy, cubeCount, intent, actualOffset, offsetNormal,
+        gapCoverage, visibleGapArea, visibleOverlapArea, maxExternalProtrusion, sourceResizes, accessoryResizes,
+        unresolvedIssues, blockers, warnings, uvMode, anchorMisses, connected, preview} = report;
+    return {candidateId, eligible, hardConstraintsSatisfied, strategy, cubeCount, intent, actualOffset, offsetNormal,
+        gapCoverage, visibleGapArea, visibleOverlapArea, maxExternalProtrusion, sourceResizes, accessoryResizes,
+        maxNeighborPenetration: report.evidence.maxNeighborPenetration, unresolvedIssues, blockers, warnings,
+        uvMode, anchorMisses, connected, ...(preview && {column: preview.column})};
+}
+
+function inspectCandidate(args) {
+    const entry = lookupCandidate(args.candidateId);
+    const state = freshCandidate(entry, args);
+    const data = {...state, candidate: entry.report, warnings: entry.fitWarnings, applied: false};
+    if (args.visualize === false) return data;
+    const {cubes, options, framingEntries} = entry.comparison;
+    const preview = renderProposals([entry], cubes, options, framingEntries);
+    return imageResponse({...data, views: preview.views, framing: preview.framing}, preview.images);
 }
 
 function fitGap(request) {
@@ -1496,10 +1516,17 @@ function fitGap(request) {
                 '未能在当前父级或格式中生成满足基本尺寸的补块。'}),
     };
     const previews = [];
-    if (args.visualize !== false && renderEntries.length) {
+    if (renderEntries.length) {
         const previewCubes = [...new Set([...seam.boxes.map(box => box.cube), ...available.filter(box => mainIds.has(box.id)).map(box => box.cube),
             ...renderEntries.flatMap(({entry}) => entry.proposal.trims.map(trim => trim.cube))])];
-        try {
+        const {views, width, height, customView} = args;
+        const comparison = {cubes: previewCubes, options: {views, width, height, customView},
+            framingEntries: renderEntries.map(({entry}) => ({appearance: entry.appearance, parent: entry.parent, proposal: {trims: entry.proposal.trims}}))};
+        for (const [i, {entry, report}] of renderEntries.entries()) {
+            entry.column = i + 1;
+            if (report.eligible) Object.assign(entry, {comparison, report: structuredClone(report), fitWarnings});
+        }
+        if (args.visualize ?? args.responseMode !== 'compact') try {
             const preview = renderProposals(renderEntries.map(({entry}) => entry), previewCubes, args);
             previews.push(...preview.images);
             output.preview = {imageIndexes: {normal: 1, diagnostic: 2}, framing: preview.framing, views: preview.views,
@@ -1510,6 +1537,12 @@ function fitGap(request) {
         }
     }
     if (fitWarnings.length) output.warnings = fitWarnings;
+    if (args.responseMode === 'compact') {
+        output.candidates = results.map(compactCandidate);
+        output.rejectedCandidates = output.rejectedCandidates.map(compactCandidate);
+        if (output.closestCandidate) output.closestCandidate = compactCandidate(output.closestCandidate);
+        delete output.candidateStrategies;
+    }
     if (args.previewOnly === false && results.length) {
         Object.assign(output, commitCandidate({candidateId: results[0].candidateId, projectId: state.projectId, expectedRevision: state.revision}));
     }
@@ -1523,7 +1556,7 @@ export function gapTools(z) {
     return [{
         name: 'fit_gap_cube',
         description: '在虚拟场景试算保持可见外表面和固定下角的镶嵌补块，返回同机位视角表与约束证据。默认仅预览。',
-        parameters: z.object({...project, sources: z.array(z.string()).min(2).max(32).optional(),
+        parameters: z.object({...project, responseMode: z.enum(['standard', 'compact']).optional(), sources: z.array(z.string()).min(2).max(32).optional(),
             anchors: z.array(z.object({cube: z.string(), type: z.enum(['vertex', 'edge', 'face']), id: z.string()})).max(2).optional(),
             mode: z.enum(['auto', 'single', 'double', 'lining', 'decorative']).optional(),
             intent: z.enum(['raised_pleat', 'inset_join']).optional(),
@@ -1558,6 +1591,9 @@ export function gapTools(z) {
             width: z.number().int().min(96).max(768).optional(), height: z.number().int().min(96).max(768).optional(),
         }),
         execute: fitGap,
+    }, {
+        name: 'inspect_gap_candidate', description: '按已暂存的候选 ID 展开原方案和对照图，不重新求解；visualize:false 只取完整报告。',
+        parameters: candidate.extend({visualize: z.boolean().optional()}), execute: inspectCandidate,
     }, {
         name: 'apply_gap_candidate', description: '校验预览的工程修订号和几何签名，在单个 Undo 事务中应用补块候选。',
         parameters: candidate, execute: commitCandidate,

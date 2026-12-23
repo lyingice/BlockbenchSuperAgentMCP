@@ -1,4 +1,6 @@
 import { geometryFor, modelError, resolveCube } from './geometry.js';
+import { cacheLinks } from './link-cache.js';
+import { checkProject } from './transaction.js';
 
 function matches(a, b, tolerance) {
     const found = [];
@@ -16,7 +18,7 @@ function matches(a, b, tolerance) {
     return found;
 }
 
-function trace({ root, targets, tolerance = 1e-5 }) {
+function trace({ root, targets, tolerance = 1e-5, responseMode }) {
     const cubes = targets.map(resolveCube);
     const ids = cubes.map(cube => cube.uuid);
     const start = resolveCube(root).uuid;
@@ -56,6 +58,20 @@ function trace({ root, targets, tolerance = 1e-5 }) {
     }
     const unreachable = ids.filter(id => !visited.has(id));
     const ready = !conflicts.length && !unreachable.length;
+    if (responseMode === 'compact') {
+        const state = checkProject();
+        const children = new Map();
+        if (ready) for (const { parent, child } of links) {
+            if (!children.has(parent)) children.set(parent, []);
+            children.get(parent).push(child);
+        }
+        const branches = [...children].filter(([, ids]) => ids.length > 1).map(([parent, children]) => ({ parent, children }));
+        return { ...state, root: start, tolerance, ready, nodeCount: ids.length, branches, unreachable,
+            ...(ready ? { linkTreeId: cacheLinks(state, cubes, links, tolerance) } : {}),
+            conflicts: conflicts.slice(0, 8).map(({ type, parent, child }) => ({ type, parent, child })),
+            conflictCount: conflicts.length, omittedConflicts: Math.max(0, conflicts.length - 8),
+            expand: 'trace_cube_links responseMode=standard' };
+    }
     return { root: start, tolerance, ready, links: ready ? links : [], conflicts, unreachable };
 }
 
@@ -63,6 +79,7 @@ export function traceTools(z) {
     return [{
         name: 'trace_cube_links', description: '只读识别所列方块在编辑姿态下的完整共边，忽略 inflate。指定根块，返回可供 rotate_linked_cubes 使用的树；多边、环或断开时不猜连接。',
         parameters: z.object({ root: z.string().min(1), targets: z.array(z.string().min(1)).min(2).max(64),
+            responseMode: z.enum(['standard', 'compact']).optional().describe('compact 仅在 ready 时返回临时 linkTreeId 代替 links。'),
             tolerance: z.number().positive().max(0.001).optional() }), execute: trace,
     }];
 }

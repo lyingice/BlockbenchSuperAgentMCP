@@ -213,10 +213,21 @@ function uvInformation(cube) {
 }
 
 function formatGeometry(cube, args) {
-    const geometry = geometryFor(cube, { ...args, readViewport: (args.includeVertices ?? true) && args.space !== 'local' });
+    const projected = args.responseMode === 'compact' || Boolean(args.vertexIds);
+    const geometry = geometryFor(cube, { ...args, readViewport: !projected && (args.includeVertices ?? true) && args.space !== 'local' });
     const precision = args.precision ?? 5;
     const round = value => Number(value.toFixed(precision));
     const array = value => value.toArray().map(round);
+    if (projected) {
+        const ids = args.vertexIds ?? corners.map((_, index) => `v${index}`);
+        return { id: cube.uuid, vertices: ids.map(vertexId => {
+            const i = Number(vertexId.slice(1));
+            return { vertexId,
+                ...(args.space !== 'world' ? { local: array(geometry.localVertices[i]) } : {}),
+                ...(args.space !== 'local' ? { world: array(geometry.vertices[i]) } : {}),
+            };
+        }) };
+    }
     const rankNames = ['point', 'line', 'plane', 'solid'];
     const parentChain = [];
     for (let parent = cube.parent; isGroup(parent); parent = parent.parent) {
@@ -257,7 +268,16 @@ function formatGeometry(cube, args) {
 
 function queryGeometry(args) {
     const start = performance.now();
-    let cubes = resolveCubes(args.ids, { includeChildren: args.includeChildren, all: args.all });
+    if (args.ids && args.targets) throw modelError('INVALID_TARGETS', 'ids 和 targets 只能指定一个。');
+    const projected = args.responseMode === 'compact' || Boolean(args.vertexIds);
+    if (projected && (args.includeVertices === false || args.includeEdges || args.includeFaces || args.includeNormals ||
+        args.includeUV || args.includeParentTransform)) {
+        throw modelError('INVALID_VERTEX_PROJECTION', '角点投影不能关闭顶点或同时请求边、面、法线、UV 或父变换。');
+    }
+    if (args.vertexIds && new Set(args.vertexIds).size !== args.vertexIds.length) {
+        throw modelError('INVALID_VERTEX_PROJECTION', 'vertexIds 不能重复。');
+    }
+    let cubes = resolveCubes(args.ids ?? args.targets, { includeChildren: args.includeChildren, all: args.all });
     if (args.bounds) {
         const { min, max } = args.bounds;
         if (min.some((value, axis) => value > max[axis])) throw modelError('INVALID_BOUNDS', '查询范围的 min 必须小于或等于 max。');
@@ -269,7 +289,8 @@ function queryGeometry(args) {
     const result = cubes.slice(offset, offset + limit).map(cube => formatGeometry(cube, args));
     return { pose: args.pose || 'viewport', animatedViewport: Boolean(Modes.animate), space: args.space || 'both',
         total: cubes.length, offset, nextOffset: offset + limit < cubes.length ? offset + limit : null,
-        elapsedMs: performance.now() - start, cubes: result };
+        ...(projected ? { includeInflate: args.includeInflate ?? true, precision: args.precision ?? 5 }
+            : { elapsedMs: performance.now() - start }), cubes: result };
 }
 
 export function geometryTools(z) {
@@ -279,6 +300,9 @@ export function geometryTools(z) {
         description: '读取长方体的稳定角点、边、面、世界矩阵、骨骼链和包围盒。未指定 UUID 时读取选区，可分页。',
         parameters: z.object({
             ids: z.array(z.string()).max(500).optional().describe('方块或骨骼 UUID。唯一名称也可用。'),
+            targets: z.array(z.string().min(1)).min(1).max(500).optional().describe('ids 的别名，二选一。'),
+            responseMode: z.enum(['standard', 'compact']).optional().describe('compact 仅返回顶点坐标及查询上下文。'),
+            vertexIds: z.array(z.string().regex(/^v[0-7]$/)).min(1).max(8).optional().describe('仅返回指定角点，不能同时请求边、面、法线、UV 或父变换。'),
             includeChildren: z.boolean().optional(), all: z.boolean().optional(),
             space: z.enum(['world', 'local', 'both']).optional(),
             pose: z.enum(['edit', 'viewport']).optional().describe('edit 读取静态编辑姿态，viewport 读取当前视口姿态。'),
